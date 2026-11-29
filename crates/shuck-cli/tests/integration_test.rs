@@ -1434,6 +1434,47 @@ fn check_junit_output_is_valid_xml() {
 }
 
 #[test]
+fn check_junit_output_lists_clean_files_as_passing() {
+    let tempdir = tempdir().unwrap();
+    fs::write(tempdir.path().join("clean.sh"), "#!/bin/bash\necho ok\n").unwrap();
+    fs::write(
+        tempdir.path().join("warn.sh"),
+        "#!/bin/bash\nunused=1\necho ok\n",
+    )
+    .unwrap();
+
+    for _ in 0..2 {
+        // The second run is served from the cache and must report the same files.
+        let output = run_check_output(tempdir.path(), &["check", "--output-format", "junit"]);
+        assert_eq!(output.status.code(), Some(1));
+
+        let stdout = stdout_string(&output);
+        let document = roxmltree::Document::parse(&stdout).unwrap();
+        let root = document.root_element();
+        assert_eq!(root.attribute("tests"), Some("2"));
+        assert_eq!(root.attribute("failures"), Some("1"));
+
+        let suites = root
+            .children()
+            .filter(|node| node.has_tag_name("testsuite"))
+            .map(|node| {
+                (
+                    node.attribute("name").unwrap().to_owned(),
+                    node.attribute("failures").unwrap().to_owned(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            suites,
+            vec![
+                ("clean.sh".to_owned(), "0".to_owned()),
+                ("warn.sh".to_owned(), "1".to_owned()),
+            ]
+        );
+    }
+}
+
+#[test]
 fn check_gitlab_output_is_valid_json() {
     let tempdir = tempdir().unwrap();
     fs::write(

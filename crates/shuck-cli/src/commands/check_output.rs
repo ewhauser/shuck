@@ -126,9 +126,23 @@ impl DisplayedDiagnostic {
     }
 }
 
+#[cfg(test)]
 pub(super) fn print_report_to(
     writer: &mut dyn Write,
     diagnostics: &[DisplayedDiagnostic],
+    output_format: CheckOutputFormatArg,
+    use_color: bool,
+) -> io::Result<()> {
+    print_report_with_checked_paths_to(writer, diagnostics, &[], output_format, use_color)
+}
+
+/// Renders a report, also listing `checked_paths` (display paths of every file
+/// that was checked) for formats that report clean files. Today only JUnit does:
+/// each clean file becomes a passing test case.
+pub(super) fn print_report_with_checked_paths_to(
+    writer: &mut dyn Write,
+    diagnostics: &[DisplayedDiagnostic],
+    checked_paths: &[PathBuf],
     output_format: CheckOutputFormatArg,
     use_color: bool,
 ) -> io::Result<()> {
@@ -138,7 +152,7 @@ pub(super) fn print_report_to(
         CheckOutputFormatArg::Grouped => write_grouped_diagnostics(writer, diagnostics, use_color),
         CheckOutputFormatArg::Json => write_json_diagnostics(writer, diagnostics),
         CheckOutputFormatArg::JsonLines => write_json_lines_diagnostics(writer, diagnostics),
-        CheckOutputFormatArg::Junit => write_junit_diagnostics(writer, diagnostics),
+        CheckOutputFormatArg::Junit => write_junit_diagnostics(writer, diagnostics, checked_paths),
         CheckOutputFormatArg::Github => write_github_diagnostics(writer, diagnostics),
         CheckOutputFormatArg::Gitlab => write_gitlab_diagnostics(writer, diagnostics),
         CheckOutputFormatArg::Rdjson => write_rdjson_diagnostics(writer, diagnostics),
@@ -250,11 +264,27 @@ fn write_json_lines_diagnostics(
 fn write_junit_diagnostics(
     writer: &mut dyn Write,
     diagnostics: &[DisplayedDiagnostic],
+    checked_paths: &[PathBuf],
 ) -> io::Result<()> {
     let package = "org.shuck";
     let mut report = Report::new("shuck");
 
-    if diagnostics.is_empty() {
+    // Every checked file gets its own suite, so clean files show up as passing
+    // tests instead of disappearing from the report. Diagnostics for a file
+    // that was not recorded as checked (for example, when the caller has no
+    // file list) still get a suite of their own.
+    let mut grouped = BTreeMap::<String, Vec<&DisplayedDiagnostic>>::new();
+    for path in checked_paths {
+        grouped.entry(path.display().to_string()).or_default();
+    }
+    for diagnostic in diagnostics {
+        grouped
+            .entry(diagnostic.display_path_string())
+            .or_default()
+            .push(diagnostic);
+    }
+
+    if grouped.is_empty() {
         let mut suite = TestSuite::new("shuck");
         suite
             .extra
@@ -264,14 +294,6 @@ fn write_junit_diagnostics(
         suite.add_test_case(case);
         report.add_test_suite(suite);
     } else {
-        let mut grouped = BTreeMap::<String, Vec<&DisplayedDiagnostic>>::new();
-        for diagnostic in diagnostics {
-            grouped
-                .entry(diagnostic.display_path_string())
-                .or_default()
-                .push(diagnostic);
-        }
-
         for (filename, diagnostics) in grouped {
             let mut suite = TestSuite::new(&filename);
             suite
@@ -281,6 +303,12 @@ fn write_junit_diagnostics(
                 .with_extension("")
                 .to_string_lossy()
                 .to_string();
+
+            if diagnostics.is_empty() {
+                let mut case = TestCase::new("No errors found", TestCaseStatus::success());
+                case.set_classname(&classname);
+                suite.add_test_case(case);
+            }
 
             for diagnostic in diagnostics {
                 let mut status = TestCaseStatus::non_success(NonSuccessKind::Failure);
@@ -1680,6 +1708,71 @@ beta.sh:
         assert_eq!(gitlab[0]["location"]["path"], "workspace-a/script.sh");
         assert_eq!(gitlab[1]["location"]["path"], "workspace-b/script.sh");
         assert_ne!(gitlab[0]["fingerprint"], gitlab[1]["fingerprint"]);
+    }
+
+    #[test]
+    fn junit_reports_clean_checked_files_as_passing_cases() {
+        let diagnostics = vec![lint_diagnostic_with_relative_path(
+            "dirty.sh",
+            "dirty.sh",
+            DisplaySpan::point(3, 1),
+            "first message",
+            "warning",
+            "C004",
+            "cd ~\n",
+        )];
+        let checked_paths = vec![PathBuf::from("clean.sh"), PathBuf::from("dirty.sh")];
+
+        let mut output = Vec::new();
+        print_report_with_checked_paths_to(
+            &mut output,
+            &diagnostics,
+            &checked_paths,
+            CheckOutputFormatArg::Junit,
+            false,
+        )
+        .unwrap();
+        let junit = String::from_utf8(output).unwrap();
+        let document = roxmltree::Document::parse(&junit).unwrap();
+
+        let root = document.root_element();
+        assert_eq!(root.attribute("tests"), Some("2"));
+        assert_eq!(root.attribute("failures"), Some("1"));
+
+        let suites = root
+            .children()
+            .filter(|node| node.has_tag_name("testsuite"))
+            .collect::<Vec<_>>();
+        assert_eq!(suites.len(), 2);
+
+        assert_eq!(suites[0].attribute("name"), Some("clean.sh"));
+        assert_eq!(suites[0].attribute("failures"), Some("0"));
+        let clean_case = suites[0]
+            .children()
+            .find(|node| node.has_tag_name("testcase"))
+            .unwrap();
+        assert_eq!(clean_case.attribute("classname"), Some("clean"));
+        assert!(!clean_case.children().any(|node| node.is_element()));
+
+        assert_eq!(suites[1].attribute("name"), Some("dirty.sh"));
+        assert_eq!(suites[1].attribute("tests"), Some("1"));
+        assert_eq!(suites[1].attribute("failures"), Some("1"));
+    }
+
+    #[test]
+    fn junit_without_checked_files_or_diagnostics_emits_placeholder_case() {
+        let mut output = Vec::new();
+        print_report_with_checked_paths_to(
+            &mut output,
+            &[],
+            &[],
+            CheckOutputFormatArg::Junit,
+            false,
+        )
+        .unwrap();
+        let junit = String::from_utf8(output).unwrap();
+        assert!(junit.contains("testsuite name=\"shuck\""));
+        assert!(junit.contains("testcase name=\"No errors found\" classname=\"shuck\""));
     }
 
     #[test]

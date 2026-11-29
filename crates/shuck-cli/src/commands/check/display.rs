@@ -9,7 +9,7 @@ use shuck_linter::Applicability;
 use super::CheckReport;
 use crate::commands::check_output::{
     DisplayPosition, DisplaySpan, DisplayedApplicability, DisplayedDiagnostic,
-    DisplayedDiagnosticKind, DisplayedEdit, DisplayedFix, print_report_to,
+    DisplayedDiagnosticKind, DisplayedEdit, DisplayedFix, print_report_with_checked_paths_to,
 };
 use crate::commands::project_runner::PendingProjectFile;
 use crate::discover::DiscoveredFile;
@@ -18,7 +18,11 @@ pub(super) fn print_report(
     report: &CheckReport,
     output_format: crate::args::CheckOutputFormatArg,
 ) -> Result<()> {
-    print_diagnostics(&report.diagnostics, output_format)?;
+    print_diagnostics_with_checked_paths(
+        &report.diagnostics,
+        &report.checked_paths,
+        output_format,
+    )?;
     crate::commands::project_runner::print_file_errors(&report.file_errors)?;
     Ok(())
 }
@@ -27,10 +31,19 @@ pub(super) fn print_diagnostics(
     diagnostics: &[DisplayedDiagnostic],
     output_format: crate::args::CheckOutputFormatArg,
 ) -> Result<()> {
+    print_diagnostics_with_checked_paths(diagnostics, &[], output_format)
+}
+
+fn print_diagnostics_with_checked_paths(
+    diagnostics: &[DisplayedDiagnostic],
+    checked_paths: &[std::path::PathBuf],
+    output_format: crate::args::CheckOutputFormatArg,
+) -> Result<()> {
     let mut stdout = BufWriter::new(io::stdout().lock());
-    print_report_to(
+    print_report_with_checked_paths_to(
         &mut stdout,
         diagnostics,
+        checked_paths,
         output_format,
         colored::control::SHOULD_COLORIZE.should_colorize(),
     )?;
@@ -260,6 +273,7 @@ mod tests {
             parse_failed: false,
             dependency_paths: Vec::new(),
             file_errors: Vec::new(),
+            checked_paths: Vec::new(),
         };
 
         let mut output = Vec::new();
@@ -293,6 +307,7 @@ mod tests {
             parse_failed: false,
             dependency_paths: Vec::new(),
             file_errors: Vec::new(),
+            checked_paths: Vec::new(),
         };
 
         let mut output = Vec::new();
