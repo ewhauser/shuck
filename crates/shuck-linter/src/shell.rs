@@ -203,9 +203,7 @@ impl ShellDialect {
     /// scripts. The tag must directly follow `#` (no space), matching compinit.
     #[must_use]
     pub fn is_zsh_autoload_tag_line(line: &str) -> bool {
-        line.trim_start().strip_prefix('#').is_some_and(|comment| {
-            comment.starts_with("compdef") || comment.starts_with("autoload")
-        })
+        shuck_semantic::is_zsh_autoload_tag_line(line)
     }
 }
 

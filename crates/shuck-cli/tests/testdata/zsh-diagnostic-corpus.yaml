@@ -7471,28 +7471,6 @@ repos:
           line: 245
           column: 10
         classification: real
-      - path: "plugins/autopep8/_autopep8"
-        code: "C001"
-        severity: "warning"
-        message: "variable `state` is assigned but never used"
-        start:
-          line: 8
-          column: 15
-        end:
-          line: 8
-          column: 20
-        classification: false_positive
-      - path: "plugins/bazel/_bazel"
-        code: "C001"
-        severity: "warning"
-        message: "variable `state` is assigned but never used"
-        start:
-          line: 39
-          column: 32
-        end:
-          line: 39
-          column: 37
-        classification: false_positive
       - path: "plugins/bazel/_bazel"
         code: "C001"
         severity: "warning"
@@ -7593,17 +7571,6 @@ repos:
           column: 12
         classification: false_positive
       - path: "plugins/coffee/_coffee"
-        code: "C001"
-        severity: "warning"
-        message: "variable `state` is assigned but never used"
-        start:
-          line: 42
-          column: 32
-        end:
-          line: 42
-          column: 37
-        classification: false_positive
-      - path: "plugins/coffee/_coffee"
         code: "C133"
         severity: "warning"
         message: "a variable name switches from array-like use to a plain scalar assignment"
@@ -7613,17 +7580,6 @@ repos:
         end:
           line: 46
           column: 8
-        classification: false_positive
-      - path: "plugins/dnf/_dnf5"
-        code: "C006"
-        severity: "error"
-        message: "variable `service` is referenced before assignment"
-        start:
-          line: 7
-          column: 23
-        end:
-          line: 7
-          column: 31
         classification: false_positive
       - path: "plugins/dnf/_dnf5"
         code: "C001"
@@ -7823,17 +7779,6 @@ repos:
           line: 297
           column: 161
         classification: false_positive
-      - path: "plugins/docker-compose/_docker-compose"
-        code: "C006"
-        severity: "error"
-        message: "variable `service` is referenced before assignment"
-        start:
-          line: 318
-          column: 11
-        end:
-          line: 318
-          column: 19
-        classification: false_positive
       - path: "plugins/docker/completions/_docker"
         code: "C133"
         severity: "warning"
@@ -7932,17 +7877,6 @@ repos:
         end:
           line: 2637
           column: 10
-        classification: false_positive
-      - path: "plugins/docker/completions/_docker"
-        code: "C006"
-        severity: "error"
-        message: "variable `service` is referenced before assignment"
-        start:
-          line: 3067
-          column: 11
-        end:
-          line: 3067
-          column: 19
         classification: false_positive
       - path: "plugins/fabric/_fab"
         code: "C137"
@@ -8130,28 +8064,6 @@ repos:
         end:
           line: 258
           column: 11
-        classification: false_positive
-      - path: "plugins/gitfast/_git"
-        code: "C006"
-        severity: "error"
-        message: "variable `service` is referenced before assignment"
-        start:
-          line: 260
-          column: 22
-        end:
-          line: 260
-          column: 32
-        classification: false_positive
-      - path: "plugins/github/_hub"
-        code: "C001"
-        severity: "warning"
-        message: "variable `service` is assigned but never used"
-        start:
-          line: 169
-          column: 3
-        end:
-          line: 169
-          column: 10
         classification: false_positive
       - path: "plugins/golang/_golang"
         code: "C006"
@@ -8583,28 +8495,6 @@ repos:
           column: 114
         classification: false_positive
       - path: "plugins/httpie/_httpie"
-        code: "C001"
-        severity: "warning"
-        message: "variable `PREFIX` is assigned but never used"
-        start:
-          line: 59
-          column: 13
-        end:
-          line: 59
-          column: 19
-        classification: false_positive
-      - path: "plugins/httpie/_httpie"
-        code: "C001"
-        severity: "warning"
-        message: "variable `SUFFIX` is assigned but never used"
-        start:
-          line: 60
-          column: 13
-        end:
-          line: 60
-          column: 19
-        classification: false_positive
-      - path: "plugins/httpie/_httpie"
         code: "C124"
         severity: "warning"
         message: "code is unreachable"
@@ -8736,17 +8626,6 @@ repos:
           line: 277
           column: 74
         classification: real
-      - path: "plugins/kitchen/_kitchen"
-        code: "C006"
-        severity: "error"
-        message: "variable `service` is referenced before assignment"
-        start:
-          line: 70
-          column: 45
-        end:
-          line: 70
-          column: 53
-        classification: false_positive
       - path: "plugins/kitchen/_kitchen"
         code: "C081"
         severity: "warning"
@@ -9055,17 +8934,6 @@ repos:
           line: 60
           column: 87
         classification: false_positive
-      - path: "plugins/pep8/_pep8"
-        code: "C001"
-        severity: "warning"
-        message: "variable `state` is assigned but never used"
-        start:
-          line: 8
-          column: 15
-        end:
-          line: 8
-          column: 20
-        classification: false_positive
       - path: "plugins/pip/_pip"
         code: "C001"
         severity: "warning"
@@ -9076,17 +8944,6 @@ repos:
         end:
           line: 11
           column: 14
-        classification: false_positive
-      - path: "plugins/pip/_pip"
-        code: "C006"
-        severity: "error"
-        message: "variable `service` is referenced before assignment"
-        start:
-          line: 16
-          column: 21
-        end:
-          line: 16
-          column: 29
         classification: false_positive
       - path: "plugins/pip/_pip"
         code: "C001"
@@ -9131,17 +8988,6 @@ repos:
         end:
           line: 19
           column: 80
-        classification: false_positive
-      - path: "plugins/pylint/_pylint"
-        code: "C001"
-        severity: "warning"
-        message: "variable `state` is assigned but never used"
-        start:
-          line: 8
-          column: 15
-        end:
-          line: 8
-          column: 20
         classification: false_positive
       - path: "plugins/rails/_rails"
         code: "C012"
@@ -9355,28 +9201,6 @@ repos:
       - path: "plugins/salt/_salt"
         code: "C001"
         severity: "warning"
-        message: "variable `state` is assigned but never used"
-        start:
-          line: 18
-          column: 7
-        end:
-          line: 18
-          column: 12
-        classification: false_positive
-      - path: "plugins/salt/_salt"
-        code: "C006"
-        severity: "error"
-        message: "variable `service` is referenced before assignment"
-        start:
-          line: 55
-          column: 11
-        end:
-          line: 55
-          column: 19
-        classification: false_positive
-      - path: "plugins/salt/_salt"
-        code: "C001"
-        severity: "warning"
         message: "variable `oldp` is assigned but never used"
         start:
           line: 110
@@ -9440,28 +9264,6 @@ repos:
           line: 29
           column: 11
         classification: real
-      - path: "plugins/scala/_scala"
-        code: "C001"
-        severity: "warning"
-        message: "variable `state` is assigned but never used"
-        start:
-          line: 42
-          column: 15
-        end:
-          line: 42
-          column: 20
-        classification: false_positive
-      - path: "plugins/scala/_scala"
-        code: "C006"
-        severity: "error"
-        message: "variable `service` is referenced before assignment"
-        start:
-          line: 243
-          column: 15
-        end:
-          line: 243
-          column: 23
-        classification: false_positive
       - path: "plugins/scd/_scd"
         code: "C001"
         severity: "warning"
@@ -9694,17 +9496,6 @@ repos:
           column: 95
         classification: false_positive
       - path: "plugins/supervisor/_supervisorctl"
-        code: "C001"
-        severity: "warning"
-        message: "variable `state` is assigned but never used"
-        start:
-          line: 4
-          column: 15
-        end:
-          line: 4
-          column: 20
-        classification: false_positive
-      - path: "plugins/supervisor/_supervisorctl"
         code: "C006"
         severity: "error"
         message: "variable `_supervisorctl_syns` is referenced before assignment"
@@ -9725,17 +9516,6 @@ repos:
         end:
           line: 85
           column: 9
-        classification: false_positive
-      - path: "plugins/swiftpm/_swift"
-        code: "C001"
-        severity: "warning"
-        message: "variable `state_descr` is assigned but never used"
-        start:
-          line: 2
-          column: 21
-        end:
-          line: 2
-          column: 32
         classification: false_positive
       - path: "plugins/swiftpm/_swift"
         code: "C005"
@@ -10165,17 +9945,6 @@ repos:
         end:
           line: 29
           column: 23
-        classification: false_positive
-      - path: "plugins/zsh-navigation-tools/_n-kill"
-        code: "C001"
-        severity: "warning"
-        message: "variable `context` is assigned but never used"
-        start:
-          line: 3
-          column: 7
-        end:
-          line: 3
-          column: 14
         classification: false_positive
   - name: "powerlevel10k"
     github_url: "https://github.com/romkatv/powerlevel10k.git"

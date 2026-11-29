@@ -296,6 +296,40 @@ fn check_good_file_succeeds() {
 }
 
 #[test]
+fn check_zsh_completion_function_file_has_no_compsys_false_positives() {
+    let tempdir = tempdir().unwrap();
+    fs::create_dir(tempdir.path().join("zfunc")).unwrap();
+    fs::write(
+        tempdir.path().join(".shuck.toml"),
+        "[per-file-shell]\n\"zfunc/**\" = \"zsh\"\n",
+    )
+    .unwrap();
+    fs::write(
+        tempdir.path().join("zfunc/_demo"),
+        "#compdef demo\n\
+local curcontext=\"$curcontext\" state line\n\
+typeset -A opt_args\n\
+if (( CURRENT == 2 )); then\n\
+  print -r -- \"${words[1]}\"\n\
+fi\n\
+local expl\n\
+_wanted things expl 'thing' compadd -- a b c\n",
+    )
+    .unwrap();
+
+    let mut cmd = Command::cargo_bin("shuck").unwrap();
+    configure_env_cache(&mut cmd, tempdir.path());
+    cmd.current_dir(tempdir.path()).args([
+        "check",
+        "--no-cache",
+        "--output-format",
+        "concise",
+        "zfunc/_demo",
+    ]);
+    cmd.assert().success().stdout("");
+}
+
+#[test]
 fn check_dash_reads_from_stdin() {
     let tempdir = tempdir().unwrap();
     let mut cmd = Command::cargo_bin("shuck").unwrap();

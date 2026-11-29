@@ -35,6 +35,8 @@ mod value_flow;
 mod zsh_options;
 mod zsh_plugin_framework;
 
+pub use runtime::{is_zsh_autoload_tag_line, source_has_zsh_autoload_tag};
+
 /// Binding types and provenance metadata discovered during semantic analysis.
 pub use binding::{
     AssignmentValueOrigin, Binding, BindingAttributes, BindingId, BindingKind, BindingOrigin,
