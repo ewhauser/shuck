@@ -37,6 +37,9 @@ pub(crate) struct CheckReport {
     dependency_paths: Vec<std::path::PathBuf>,
     /// Files that could not be read or analyzed; the rest of the run continues.
     file_errors: Vec<FileError>,
+    /// Display paths of every file that was checked, whether or not it
+    /// produced diagnostics. Sorted and deduplicated once the run finishes.
+    checked_paths: Vec<std::path::PathBuf>,
 }
 
 impl CheckReport {

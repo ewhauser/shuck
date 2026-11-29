@@ -121,6 +121,7 @@ pub(super) fn run_check_with_cwd(
             |_, cached| Ok(cached.dependencies_match()),
             |file, cached| {
                 report.cache_hits += 1;
+                report.checked_paths.push(file.display_path.clone());
                 report.parse_failed |= cached.parse_failed;
                 report.dependency_paths.extend(cached.dependency_paths());
                 // Followed targets are linted per run (their diagnostics are
@@ -179,6 +180,7 @@ pub(super) fn run_check_with_cwd(
             };
             report.fixes_applied += result.fixes_applied;
             report.parse_failed |= result.parse_failed;
+            report.checked_paths.push(result.file.display_path.clone());
             report.diagnostics.extend(result.diagnostics);
             report.dependency_paths.extend(result.dependency_paths);
             for followed in &result.followed_paths {
@@ -238,6 +240,9 @@ pub(super) fn run_check_with_cwd(
                 }
             };
             report.parse_failed |= followed_result.parse_failed;
+            report
+                .checked_paths
+                .push(followed_result.file.display_path.clone());
             report.diagnostics.extend(followed_result.diagnostics);
             report
                 .dependency_paths
@@ -256,6 +261,8 @@ pub(super) fn run_check_with_cwd(
     });
     report.dependency_paths.sort();
     report.dependency_paths.dedup();
+    report.checked_paths.sort();
+    report.checked_paths.dedup();
 
     Ok(report)
 }

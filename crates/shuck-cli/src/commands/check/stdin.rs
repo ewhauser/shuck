@@ -19,7 +19,7 @@ use super::embedded::analyze_embedded_source;
 use super::settings::resolve_project_check_settings;
 use crate::ExitStatus;
 use crate::args::{CheckCommand, CheckOutputFormatArg};
-use crate::commands::check_output::print_report_to;
+use crate::commands::check_output::print_report_with_checked_paths_to;
 use crate::discover::{
     DiscoveredFile, ExplicitInputKind, FileKind, ProjectRoot, classify_explicit_input,
     normalize_path,
@@ -105,6 +105,7 @@ pub(super) fn check_stdin(
                 CheckReport {
                     diagnostics,
                     parse_failed,
+                    checked_paths: vec![file.display_path.clone()],
                     ..CheckReport::default()
                 }
             } else {
@@ -220,6 +221,7 @@ pub(super) fn check_stdin(
         fixes_applied,
         parse_failed,
         dependency_paths: analysis.semantic.imported_dependency_paths().to_vec(),
+        checked_paths: vec![file.display_path.clone()],
         ..CheckReport::default()
     };
 
@@ -241,9 +243,10 @@ fn emit_stdin_report(
         stdout.flush()?;
 
         let mut stderr = BufWriter::new(io::stderr().lock());
-        print_report_to(
+        print_report_with_checked_paths_to(
             &mut stderr,
             &report.diagnostics,
+            &report.checked_paths,
             args.output_format,
             colored::control::SHOULD_COLORIZE.should_colorize(),
         )?;
@@ -257,9 +260,10 @@ fn emit_stdin_report(
         }
     } else {
         let mut stdout = BufWriter::new(io::stdout().lock());
-        print_report_to(
+        print_report_with_checked_paths_to(
             &mut stdout,
             &report.diagnostics,
+            &report.checked_paths,
             args.output_format,
             colored::control::SHOULD_COLORIZE.should_colorize(),
         )?;
