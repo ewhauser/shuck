@@ -1031,3 +1031,50 @@ fn compat_parse_fallback_attaches_only_to_the_disabled_command() {
         assert_eq!(json1_comments(&output).len(), expected as usize);
     }
 }
+
+#[test]
+fn compat_reports_unknown_target_shell() {
+    let directory = tempdir().unwrap();
+    fs::write(directory.path().join("n2.sh"), "echo \"hi\"\n").unwrap();
+
+    let output = run_compat(&["-f", "json1", "n2.sh"], directory.path());
+    assert_eq!(output.status.code(), Some(1));
+    let comments = json1_comments(&output);
+    let comment = comment_by_code(&comments, 2148);
+    assert_eq!(comment["level"], "error");
+    assert_eq!(comment["line"], 1);
+    assert_eq!(comment["column"], 1);
+}
+
+#[test]
+fn compat_skips_unknown_target_shell_when_shell_is_declared() {
+    let directory = tempdir().unwrap();
+    fs::write(directory.path().join("n2.sh"), "echo \"hi\"\n").unwrap();
+    fs::write(directory.path().join("n2.bash"), "echo \"hi\"\n").unwrap();
+    fs::write(
+        directory.path().join("directive.sh"),
+        "# shellcheck shell=bash\necho \"hi\"\n",
+    )
+    .unwrap();
+    fs::write(
+        directory.path().join("shebang.sh"),
+        "#!/bin/sh\necho \"hi\"\n",
+    )
+    .unwrap();
+
+    for args in [
+        &["-f", "json1", "-s", "bash", "n2.sh"][..],
+        &["-f", "json1", "n2.bash"][..],
+        &["-f", "json1", "directive.sh"][..],
+        &["-f", "json1", "shebang.sh"][..],
+    ] {
+        let output = run_compat(args, directory.path());
+        let comments = json1_comments(&output);
+        assert!(
+            !comments
+                .iter()
+                .any(|comment| comment["code"].as_u64() == Some(2148)),
+            "unexpected SC2148 for {args:?}: {comments:?}"
+        );
+    }
+}

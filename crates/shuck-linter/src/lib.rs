@@ -984,7 +984,11 @@ fn analyze_linter<'a>(
         request.settings.rule_options.clone(),
         suppression_index.as_ref(),
         first_parse_error,
-    );
+    )
+    .with_shell_declared_by_context(shell_declared_by_context(
+        request.settings,
+        request.source_path,
+    ));
     let diagnostics = checker.check();
 
     LinterAnalysisResult {
@@ -1132,6 +1136,13 @@ fn finalize_diagnostics(result: &mut LinterAnalysisResult<'_>, request: &Analysi
     result
         .diagnostics
         .sort_by_key(|diagnostic| (diagnostic.span.start.offset(), diagnostic.span.end.offset()));
+}
+
+/// Whether the target shell comes from outside the script text: a user-declared
+/// shell in settings, or a file name that names a specific shell.
+fn shell_declared_by_context(settings: &LinterSettings, source_path: Option<&Path>) -> bool {
+    (settings.shell != ShellDialect::Unknown && !settings.shell_is_inferred)
+        || source_path.is_some_and(ShellDialect::is_declared_by_path)
 }
 
 fn resolve_shell(

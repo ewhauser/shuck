@@ -87,12 +87,18 @@ fn analyze_shell_file(
     fixable_rules: &RuleSet,
 ) -> Result<FileCheckResult> {
     let mut source = read_shared_source(&pending.file.absolute_path)?;
-    let inferred_shell = per_file_shell
-        .shell_for_path(&pending.file.absolute_path)
+    let declared_shell = per_file_shell.shell_for_path(&pending.file.absolute_path);
+    let inferred_shell = declared_shell
         .unwrap_or_else(|| ShellDialect::infer(&source, Some(&pending.file.absolute_path)));
     let parse_dialect = inferred_shell.parser_dialect();
 
-    let linter_settings = base_linter_settings.clone().with_shell(inferred_shell);
+    let linter_settings = if declared_shell.is_some() {
+        base_linter_settings.clone().with_shell(inferred_shell)
+    } else {
+        base_linter_settings
+            .clone()
+            .with_inferred_shell(inferred_shell)
+    };
     let mut parse_result = Parser::with_dialect(&source, parse_dialect).parse();
     let mut analysis = collect_lint_diagnostics(
         &source,

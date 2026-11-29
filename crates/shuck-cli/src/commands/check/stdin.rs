@@ -130,11 +130,14 @@ pub(super) fn check_stdin(
         }
     }
 
-    let shell = settings
-        .per_file_shell
-        .shell_for_path(&file.absolute_path)
-        .unwrap_or_else(|| ShellDialect::infer(&source, Some(&file.absolute_path)));
-    let linter_settings = base_linter_settings.with_shell(shell);
+    let declared_shell = settings.per_file_shell.shell_for_path(&file.absolute_path);
+    let shell =
+        declared_shell.unwrap_or_else(|| ShellDialect::infer(&source, Some(&file.absolute_path)));
+    let linter_settings = if declared_shell.is_some() {
+        base_linter_settings.with_shell(shell)
+    } else {
+        base_linter_settings.with_inferred_shell(shell)
+    };
     // Relative `[lint] source-paths` resolve against the project root, matching
     // the file-based check path. Stdin only imports symbols from hinted
     // targets; it never lints them.
