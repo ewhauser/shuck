@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.12](https://github.com/ewhauser/shuck/compare/v0.2.11...v0.2.12) (2026-11-29)
+
+
+### Features
+
+* **cli:** list clean files as passing tests in JUnit output ([#1398](https://github.com/ewhauser/shuck/issues/1398)) ([9b51f85](https://github.com/ewhauser/shuck/commit/9b51f859e7ee71000183757436b413ee4ecf2ec2)), closes [#1298](https://github.com/ewhauser/shuck/issues/1298)
+* **nix:** add flake package and installation docs ([#1389](https://github.com/ewhauser/shuck/issues/1389)) ([71e6e9f](https://github.com/ewhauser/shuck/commit/71e6e9fcefab16f39ba73327a6d405f95344abc0))
+
+
+### Bug Fixes
+
+* **cli:** retain unreported parse failures in ShellCheck compatibility mode ([#1388](https://github.com/ewhauser/shuck/issues/1388)) ([b726f32](https://github.com/ewhauser/shuck/commit/b726f322591dad011a57870d3f9e44303016d68e))
+* **formatter:** keep one-line case branches with switch-case-indent ([#1393](https://github.com/ewhauser/shuck/issues/1393)) ([a976d37](https://github.com/ewhauser/shuck/commit/a976d37cc3da971b2df29fe3d248a32af803ee1e)), closes [#1360](https://github.com/ewhauser/shuck/issues/1360)
+* **linter:** report S043/SC2148 whenever the target shell is unknown ([#1395](https://github.com/ewhauser/shuck/issues/1395)) ([8f7199b](https://github.com/ewhauser/shuck/commit/8f7199bd26464f9e25454fb2cabcaa2b7d7f6b3e))
+* **parser:** accept zsh short-form if, while, and until commands ([#1397](https://github.com/ewhauser/shuck/issues/1397)) ([9cb0c08](https://github.com/ewhauser/shuck/commit/9cb0c081a7983ddf42bbca35f9c7acc9065f6a2f))
+* **semantic:** preinitialize Bash identity and clock variables ([#1385](https://github.com/ewhauser/shuck/issues/1385)) ([880d082](https://github.com/ewhauser/shuck/commit/880d082c486fccfafa414354decf522bb1f120df))
+* **semantic:** recognize compsys parameters in zsh completion files ([#1396](https://github.com/ewhauser/shuck/issues/1396)) ([272a955](https://github.com/ewhauser/shuck/commit/272a955d51ca86bd4730438a42ef7bbe2edca1c6))
+
 ## [0.2.11](https://github.com/ewhauser/shuck/compare/v0.2.10...v0.2.11) (2026-11-17)
 
 
