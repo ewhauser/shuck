@@ -2011,6 +2011,27 @@ local ordinary
     }
 
     #[test]
+    fn zsh_autoload_completion_files_still_report_expl_never_passed_to_a_helper() {
+        let source = "\
+#compdef demo
+local curcontext=\"$curcontext\" state line expl
+_arguments '*:: :->args'
+";
+        let diagnostics = test_snippet(
+            source,
+            &LinterSettings::for_rule(Rule::UnusedAssignment).with_shell(ShellDialect::Zsh),
+        );
+
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.span.slice(source))
+                .collect::<Vec<_>>(),
+            vec!["expl"]
+        );
+    }
+
+    #[test]
     fn zsh_compsys_output_names_stay_unused_without_an_autoload_tag() {
         let source = "\
 #!/bin/zsh

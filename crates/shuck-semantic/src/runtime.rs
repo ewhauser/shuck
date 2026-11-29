@@ -280,17 +280,13 @@ const ZSH_COMPLETION_FUNCTION_PREINITIALIZED_ARRAYS: &[&str] = &["words"];
 
 const ZSH_COMPLETION_FUNCTION_PREINITIALIZED_ASSOCIATIVE_ARRAYS: &[&str] = &["compstate"];
 
-// Names that completion functions conventionally declare so that compsys
-// helpers such as `_arguments`, `_wanted`, and `_description` can fill them in
-// by name. A declaration without a direct read is the intended pattern.
-const ZSH_COMPLETION_FUNCTION_ALWAYS_USED_BINDINGS: &[&str] = &[
-    "context",
-    "expl",
-    "line",
-    "opt_args",
-    "state",
-    "state_descr",
-];
+// Names that completion functions conventionally declare so that
+// `_arguments` (possibly called from a helper) can fill them in by name. A
+// declaration without a direct read is the intended pattern. `expl` is not
+// listed: it only matters when passed to a helper such as `_wanted`, which the
+// builder already records as a use.
+const ZSH_COMPLETION_FUNCTION_ALWAYS_USED_BINDINGS: &[&str] =
+    &["context", "line", "opt_args", "state", "state_descr"];
 
 const ALWAYS_USED_BINDINGS: &[&str] = &["IFS", "PATH", "CDPATH", "COMPREPLY", "FLAGS_PARENT"];
 const BASH_ALWAYS_USED_BINDINGS: &[&str] = &["COMPREPLY"];
