@@ -1258,6 +1258,9 @@ fn oracle_cases() -> Vec<OracleCase> {
         OracleCase::new("keep padding", "keep_padding.sh")
             .with_shfmt_flags(&["-kp"])
             .with_options(ShellFormatOptions::default().with_keep_padding(true)),
+        OracleCase::new("switch case indent", "switch_case_indent.sh")
+            .with_shfmt_flags(&["-ci"])
+            .with_options(ShellFormatOptions::default().with_switch_case_indent(true)),
         OracleCase::new("nested heredoc", "nested_heredoc.sh"),
         OracleCase::new("if body comment", "if_body_comment.sh"),
         OracleCase::new("heredoc trailing comment", "heredoc_trailing_comment.sh"),

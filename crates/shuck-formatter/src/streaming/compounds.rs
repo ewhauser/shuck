@@ -1127,8 +1127,7 @@ where
                 case_item_pattern_body_terminator_was_inline_in_source(item, self.source());
             let item_was_inline_in_source = self.facts().case_item_was_inline_in_source(item)
                 || pattern_body_terminator_was_inline;
-            if base_indent == 0
-                && item.body.len() == 1
+            if item.body.len() == 1
                 && case_item_single_body_stmt_can_inline(
                     item,
                     self.source(),
