@@ -619,6 +619,11 @@ impl<'a, 'analysis> LinterFactsBuilder<'a, 'analysis> {
         redundant_return_status_spans.dedup_by_key(|span| FactSpan::new(*span));
         sort_and_dedup_spans(&mut arithmetic_summary.arithmetic_expansion_spans);
         sort_and_dedup_spans(&mut arithmetic_summary.arithmetic_index_subscript_spans);
+        drop_dollar_spans_in_associative_arithmetic_keys(
+            self.semantic,
+            &arithmetic_summary.arithmetic_expansion_spans,
+            &mut arithmetic_summary.dollar_in_arithmetic_spans,
+        );
         let arithmetic_update_operator_fix_facts =
             if matches!(self.shell, ShellDialect::Sh | ShellDialect::Dash) {
                 build_arithmetic_update_operator_fix_facts(
@@ -1783,6 +1788,51 @@ pub(crate) fn sort_and_dedup_case_pattern_expansions(
     let mut seen = FxHashSet::default();
     expansions.retain(|fact| seen.insert(FactSpan::new(fact.span())));
     expansions.sort_by_key(|fact| (fact.span().start.offset(), fact.span().end.offset()));
+}
+
+/// Removes `$name` spans that sit directly inside an associative-array subscript
+/// evaluated in arithmetic, such as the `$key` in `$(( map[$key] + 1 ))`.
+///
+/// An associative subscript is a string key rather than an arithmetic
+/// expression, so `map[$key]` and `map[key]` look up different entries and the
+/// `$` is required. Spans inside a nested `$(( ... ))` within the key are kept,
+/// because that inner expansion is ordinary arithmetic again.
+fn drop_dollar_spans_in_associative_arithmetic_keys(
+    semantic: &SemanticModel,
+    arithmetic_expansion_spans: &[Span],
+    dollar_spans: &mut Vec<Span>,
+) {
+    if dollar_spans.is_empty() {
+        return;
+    }
+    let associative_keys = semantic
+        .arithmetic_subscripts()
+        .iter()
+        .filter(|subscript| {
+            subscript.associative
+                || semantic.assoc_binding_visible_for_lookup(
+                    &subscript.owner,
+                    subscript.scope,
+                    subscript.index_span,
+                )
+        })
+        .map(|subscript| subscript.index_span)
+        .collect::<Vec<_>>();
+    if associative_keys.is_empty() {
+        return;
+    }
+
+    let contains = |outer: Span, inner: Span| {
+        outer.start.offset() <= inner.start.offset() && inner.end.offset() <= outer.end.offset()
+    };
+    dollar_spans.retain(|dollar| {
+        !associative_keys.iter().any(|key| {
+            contains(*key, *dollar)
+                && !arithmetic_expansion_spans
+                    .iter()
+                    .any(|expansion| contains(*key, *expansion) && contains(*expansion, *dollar))
+        })
+    });
 }
 
 #[cfg(test)]

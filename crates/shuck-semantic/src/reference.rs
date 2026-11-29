@@ -61,3 +61,18 @@ pub enum ReferenceKind {
     /// A required runtime read introduced by contracts or semantic modeling.
     RequiredRead,
 }
+
+/// An array subscript evaluated inside shell arithmetic, such as the `$key` in
+/// `$(( map[$key] + 1 ))` or `(( map[$key]++ ))`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArithmeticSubscript {
+    /// Name of the array being indexed.
+    pub owner: Name,
+    /// Source span of the subscript text between the brackets.
+    pub index_span: Span,
+    /// Scope active at the subscript.
+    pub scope: ScopeId,
+    /// Whether the semantic builder treated the subscript as an associative key,
+    /// because the visible binding for the array was declared associative.
+    pub associative: bool,
+}
