@@ -2419,8 +2419,12 @@ default_unchanged_ast_cases! {
 format_cases_with_options! {
     switch_case_indent_indents_patterns_and_bodies:
         ShellFormatOptions::default().with_switch_case_indent(true),
-        "case $x in\na) echo a;;\nesac\n"
+        "case $x in\na)\necho a;;\nesac\n"
         => "case $x in\n\ta)\n\t\techo a\n\t\t;;\nesac\n";
+    switch_case_indent_keeps_one_line_branches:
+        ShellFormatOptions::default().with_switch_case_indent(true),
+        "case \"$1\" in\na) echo a ;;\n*) echo other;;\nesac\n"
+        => "case \"$1\" in\n\ta) echo a ;;\n\t*) echo other ;;\nesac\n";
     space_redirects_insert_spaces_between_operator_and_target:
         ShellFormatOptions::default().with_space_redirects(true),
         "echo hi>out\n"
