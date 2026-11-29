@@ -511,6 +511,107 @@ declare -A map=([$key]=1)
     }
 
     #[test]
+    fn ignores_associative_subscripts_inside_arithmetic() {
+        let source = "\
+#!/bin/bash
+declare -A count=()
+key=\"a b\"
+count[\"$key\"]=$((count[$key] + 1))
+(( count[$key]++ ))
+(( count[${key}] += 2 ))
+echo \"$(( count[$key/x] ))\"
+";
+        let diagnostics = test_snippet(source, &LinterSettings::for_rule(Rule::DollarInArithmetic));
+
+        assert!(diagnostics.is_empty(), "diagnostics: {diagnostics:?}");
+    }
+
+    #[test]
+    fn ignores_typeset_and_caller_associative_subscripts_inside_arithmetic() {
+        let source = "\
+#!/bin/bash
+typeset -A seen
+helper() {
+  echo $(( map[$key] + seen[$key] ))
+}
+main() {
+  local key=name
+  declare -A map
+  helper
+}
+main
+";
+        let diagnostics = test_snippet(source, &LinterSettings::for_rule(Rule::DollarInArithmetic));
+
+        assert!(diagnostics.is_empty(), "diagnostics: {diagnostics:?}");
+    }
+
+    #[test]
+    fn reports_indexed_and_undeclared_subscripts_inside_arithmetic() {
+        let source = "\
+#!/bin/bash
+declare -a arr
+declare -A map
+i=1
+echo $(( arr[$i] + other[$i] + map[$i] ))
+";
+        let diagnostics = test_snippet(source, &LinterSettings::for_rule(Rule::DollarInArithmetic));
+
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.span.start.offset())
+                .collect::<Vec<_>>(),
+            vec![
+                source.find("arr[$i]").unwrap() + 4,
+                source.find("other[$i]").unwrap() + 6,
+            ]
+        );
+    }
+
+    #[test]
+    fn reports_nested_arithmetic_inside_associative_subscripts_in_arithmetic() {
+        let source = "\
+#!/bin/bash
+declare -A map
+n=2
+(( map[$(( $n - 1 ))]++ ))
+";
+        let diagnostics = test_snippet(source, &LinterSettings::for_rule(Rule::DollarInArithmetic));
+
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.span.slice(source))
+                .collect::<Vec<_>>(),
+            vec!["$n"]
+        );
+    }
+
+    #[test]
+    fn reports_local_indexed_shadow_of_associative_array_inside_arithmetic() {
+        let source = "\
+#!/bin/bash
+declare -A map
+f() {
+  local -a map
+  local i=1
+  echo $(( map[$i] ))
+}
+f
+";
+        let diagnostics = test_snippet(source, &LinterSettings::for_rule(Rule::DollarInArithmetic));
+
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.span.slice(source))
+                .collect::<Vec<_>>(),
+            vec!["$i"]
+        );
+    }
+
+    #[test]
     fn reports_nested_arithmetic_in_array_access_subscripts() {
         let source = "\
 #!/bin/bash

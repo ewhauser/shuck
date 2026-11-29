@@ -101,7 +101,7 @@ pub use nonpersistent::{
     NonpersistentAssignmentEffect, NonpersistentAssignmentExtraRead, NonpersistentLaterUseKind,
 };
 /// Reference types and identifiers tracked by the semantic model.
-pub use reference::{Reference, ReferenceId, ReferenceKind};
+pub use reference::{ArithmeticSubscript, Reference, ReferenceId, ReferenceKind};
 /// Scope types and identifiers tracked by the semantic model.
 pub use scope::{FunctionScopeKind, Scope, ScopeId, ScopeKind};
 /// Shell parser option types reused by the semantic analysis layer.
@@ -820,6 +820,7 @@ pub struct SemanticModel {
     import_origins_by_binding: FxHashMap<BindingId, Vec<PathBuf>>,
     imported_dependency_paths: Vec<PathBuf>,
     heuristic_unused_assignments: Vec<BindingId>,
+    arithmetic_subscripts: Vec<ArithmeticSubscript>,
     zsh_option_analysis: OnceLock<Option<ZshOptionAnalysis>>,
     zsh_runtime_ambiguous_entry_mask: OnceLock<zsh_options::ZshOptionMask>,
     zsh_runtime_by_function: OnceLock<FxHashMap<ScopeId, OnceLock<Option<ZshOptionAnalysis>>>>,
@@ -937,6 +938,7 @@ impl SemanticModel {
             import_origins_by_binding: FxHashMap::default(),
             imported_dependency_paths: Vec::new(),
             heuristic_unused_assignments: built.heuristic_unused_assignments,
+            arithmetic_subscripts: built.arithmetic_subscripts,
             zsh_option_analysis: OnceLock::new(),
             zsh_runtime_ambiguous_entry_mask: OnceLock::new(),
             zsh_runtime_by_function: OnceLock::new(),
@@ -2199,6 +2201,11 @@ impl SemanticModel {
                 &self.call_sites,
             )
         })
+    }
+
+    /// Returns every array subscript evaluated inside arithmetic, in visit order.
+    pub fn arithmetic_subscripts(&self) -> &[ArithmeticSubscript] {
+        &self.arithmetic_subscripts
     }
 
     /// Returns declaration commands recorded in the file.

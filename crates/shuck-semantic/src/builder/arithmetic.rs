@@ -278,9 +278,17 @@ impl<'a, 'idx, 'observer> SemanticModelBuilder<'a, 'idx, 'observer> {
         flow: FlowState,
         nested_regions: &mut Vec<IsolatedRegion>,
     ) {
-        if self
-            .arithmetic_index_uses_associative_word_semantics(owner_name, index.span.start.offset())
-        {
+        let associative = self.arithmetic_index_uses_associative_word_semantics(
+            owner_name,
+            index.span.start.offset(),
+        );
+        self.arithmetic_subscripts.push(ArithmeticSubscript {
+            owner: owner_name.clone(),
+            index_span: index.span,
+            scope: self.current_scope(),
+            associative,
+        });
+        if associative {
             self.visit_associative_arithmetic_key_into(index, flow, nested_regions);
             return;
         }

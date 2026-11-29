@@ -30,7 +30,7 @@ use crate::cfg::{
     RecordedPipelineSegment, RecordedProgram, RecordedZshCommandEffect, RecordedZshOptionUpdate,
 };
 use crate::declaration::{Declaration, DeclarationBuiltin, DeclarationOperand};
-use crate::reference::{Reference, ReferenceKind};
+use crate::reference::{ArithmeticSubscript, Reference, ReferenceKind};
 use crate::runtime::RuntimePrelude;
 use crate::scope::ancestor_scopes;
 use crate::source_closure::{
@@ -73,6 +73,7 @@ pub(crate) struct BuildOutput {
     pub(crate) command_references: FxHashMap<SpanKey, SmallVec<[ReferenceId; 4]>>,
     pub(crate) cleared_variables: FxHashMap<(ScopeId, Name), SmallVec<[usize; 2]>>,
     pub(crate) heuristic_unused_assignments: Vec<BindingId>,
+    pub(crate) arithmetic_subscripts: Vec<ArithmeticSubscript>,
 }
 
 pub(crate) struct SemanticModelBuilder<'a, 'idx, 'observer> {
@@ -107,6 +108,7 @@ pub(crate) struct SemanticModelBuilder<'a, 'idx, 'observer> {
     source_directives: BTreeMap<usize, SourceDirectiveOverride>,
     source_path_directives: BTreeMap<usize, String>,
     cleared_variables: FxHashMap<(ScopeId, Name), SmallVec<[usize; 2]>>,
+    arithmetic_subscripts: Vec<ArithmeticSubscript>,
     runtime: RuntimePrelude,
     completed_scopes: FxHashSet<ScopeId>,
     deferred_functions: Vec<DeferredFunction<'a>>,
@@ -273,6 +275,7 @@ impl<'a, 'idx, 'observer> SemanticModelBuilder<'a, 'idx, 'observer> {
             source_directives: parse_source_directives(source, indexer),
             source_path_directives: parse_source_path_directives(source, indexer),
             cleared_variables: FxHashMap::default(),
+            arithmetic_subscripts: Vec::new(),
             runtime,
             completed_scopes: FxHashSet::default(),
             deferred_functions: Vec::new(),
@@ -332,6 +335,7 @@ impl<'a, 'idx, 'observer> SemanticModelBuilder<'a, 'idx, 'observer> {
             command_references: builder.command_references,
             cleared_variables: builder.cleared_variables,
             heuristic_unused_assignments,
+            arithmetic_subscripts: builder.arithmetic_subscripts,
         }
     }
 }
