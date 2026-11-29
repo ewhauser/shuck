@@ -243,10 +243,13 @@ pub(crate) fn if_close_span(
         IfSyntax::Brace {
             right_brace_span, ..
         } => (right_brace_span, "}"),
+        // The zsh short form has no closing delimiter; the body ends the command.
+        IfSyntax::Direct => return Span::from_positions(command.span.end, command.span.end),
     };
     let kind = match command.syntax {
         IfSyntax::ThenFi { .. } => CloseDelimiterKind::Fi,
         IfSyntax::Brace { .. } => CloseDelimiterKind::RightBrace,
+        IfSyntax::Direct => unreachable!("short-form if returns above"),
     };
     if let Some(indexed_close) = source_map.close_delimiter_span(command.span, kind) {
         return indexed_close;

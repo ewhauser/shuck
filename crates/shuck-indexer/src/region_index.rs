@@ -1327,6 +1327,7 @@ fn compound_folding_end(command: &CompoundCommand, source: &str) -> Option<TextS
             shuck_ast::IfSyntax::Brace {
                 right_brace_span, ..
             } => close_start(right_brace_span),
+            shuck_ast::IfSyntax::Direct => command.span.to_range().end(),
         }),
         CompoundCommand::For(command) => Some(match command.syntax {
             shuck_ast::ForSyntax::InDoDone { done_span, .. }

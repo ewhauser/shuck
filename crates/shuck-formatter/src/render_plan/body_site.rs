@@ -215,6 +215,7 @@ impl<'a> CompoundBodySite<'a> {
         let open = match command.syntax {
             IfSyntax::ThenFi { .. } => CompoundBodyOpen::Keyword("then"),
             IfSyntax::Brace { .. } => CompoundBodyOpen::Group('{'),
+            IfSyntax::Direct => CompoundBodyOpen::Direct,
         };
         Self::branch(body, command.span, upper_bound, open)
     }
@@ -227,6 +228,7 @@ impl<'a> CompoundBodySite<'a> {
         let open = match command.syntax {
             IfSyntax::ThenFi { .. } => CompoundBodyOpen::Keyword("else"),
             IfSyntax::Brace { .. } => CompoundBodyOpen::Group('{'),
+            IfSyntax::Direct => unreachable!("short-form if has no else branch"),
         };
         Self::branch(body, command.span, upper_bound, open)
     }

@@ -904,6 +904,7 @@ impl<'a> Parser<'a> {
         let condition_start = self.current_span.start;
         let allow_brace_body = self.dialect == ShellDialect::Zsh && self.zsh_brace_bodies_enabled();
         let condition = self.parse_loop_condition_until_body_start(allow_brace_body)?;
+        let short_body = self.at_zsh_short_compound_body(&condition);
         let condition_span = Span::from_positions(condition_start, self.current_span.start);
         let condition = Self::stmt_seq_with_span(condition_span, condition);
 
@@ -940,6 +941,11 @@ impl<'a> Parser<'a> {
                 None,
                 right_brace_span,
             )
+        } else if short_body {
+            // zsh short form: `while (( n < 3 )) (( n++ ))`.
+            let stmt = self.parse_single_stmt_command()?;
+            let span = stmt.span;
+            (Self::stmt_seq_with_span(span, vec![stmt]), None, span)
         } else {
             self.expect_keyword(Keyword::Do)?;
             self.skip_newlines()?;
@@ -983,6 +989,7 @@ impl<'a> Parser<'a> {
         let condition_start = self.current_span.start;
         let allow_brace_body = self.dialect == ShellDialect::Zsh && self.zsh_brace_bodies_enabled();
         let condition = self.parse_loop_condition_until_body_start(allow_brace_body)?;
+        let short_body = self.at_zsh_short_compound_body(&condition);
         let condition_span = Span::from_positions(condition_start, self.current_span.start);
         let condition = Self::stmt_seq_with_span(condition_span, condition);
 
@@ -1019,6 +1026,11 @@ impl<'a> Parser<'a> {
                 None,
                 right_brace_span,
             )
+        } else if short_body {
+            // zsh short form: `while (( n < 3 )) (( n++ ))`.
+            let stmt = self.parse_single_stmt_command()?;
+            let span = stmt.span;
+            (Self::stmt_seq_with_span(span, vec![stmt]), None, span)
         } else {
             self.expect_keyword(Keyword::Do)?;
             self.skip_newlines()?;

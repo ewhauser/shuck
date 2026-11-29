@@ -314,6 +314,7 @@ impl<'a> Parser<'a> {
                         left_brace_span: left_brace_span.rebased(base),
                         right_brace_span: right_brace_span.rebased(base),
                     },
+                    IfSyntax::Direct => IfSyntax::Direct,
                 };
                 Self::rebase_stmt_seq(&mut command.condition, base);
                 Self::rebase_stmt_seq(&mut command.then_branch, base);

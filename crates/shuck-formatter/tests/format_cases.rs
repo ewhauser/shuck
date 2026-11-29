@@ -2523,6 +2523,39 @@ print hidden &!
     assert_unchanged_with_ast(source, Some(Path::new("script.zsh")), &options);
 }
 
+#[test]
+fn zsh_short_form_complex_commands_round_trip() {
+    let options = ShellFormatOptions::default().with_dialect(ShellDialect::Zsh);
+    let path = Some(Path::new("script.zsh"));
+
+    // Short `if`, and `for` bodies keep their compact form.
+    let unchanged = "\
+if ((!a)) a=1
+if [[ -n $a ]] print yes
+if ((1)) (print sub)
+for f in 1 2; print $f
+for f (3 4) print $f
+";
+    assert_unchanged_with_ast(unchanged, path, &options);
+
+    // A `for ... in` word list needs a terminator before a short body, so the
+    // newline becomes `;` rather than turning the body into loop words.
+    let source = "for f in {1..3}\n  (( a += f ))\n";
+    assert_formats_to_with_ast(source, path, &options, "for f in {1..3}; ((a += f))\n");
+    assert_idempotent(source, path, &options);
+
+    // Short `while` and `until` loops normalize to `do`/`done`, like their
+    // brace-bodied forms.
+    let source = "until [[ a -eq 9 ]] ((a++))\nwhile (( a < 12 )) (( a++ )) && print in\n";
+    assert_formats_to_with_ast(
+        source,
+        path,
+        &options,
+        "until [[ a -eq 9 ]]; do ((a++)); done\nwhile ((a < 12)); do ((a++)) && print in; done\n",
+    );
+    assert_idempotent(source, path, &options);
+}
+
 unchanged_cases_with_options! {
     mksh_dialect_formats_select_commands:
         ShellFormatOptions::default().with_dialect(ShellDialect::Mksh),

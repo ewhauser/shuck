@@ -11,6 +11,22 @@ impl<'a> Parser<'a> {
         let condition_start = self.current_span.start;
         let allow_brace_syntax = self.zsh_brace_if_enabled();
         let condition = self.parse_if_condition_until_body_start(allow_brace_syntax)?;
+        if self.at_zsh_short_compound_body(&condition) {
+            // zsh short form: `if (( ! a )) a=1`. It takes no `elif`/`else`.
+            let condition_span = Span::from_positions(condition_start, self.current_span.start);
+            let condition = Self::stmt_seq_with_span(condition_span, condition);
+            let stmt = self.parse_single_stmt_command()?;
+            let span = stmt.span;
+            self.pop_depth();
+            return Ok(CompoundCommand::If(Box::new(IfCommand {
+                condition,
+                then_branch: Self::stmt_seq_with_span(span, vec![stmt]),
+                elif_branches: Vec::new(),
+                else_branch: None,
+                syntax: IfSyntax::Direct,
+                span: start_span.merge(span),
+            })));
+        }
         let condition_span = Span::from_positions(condition_start, self.current_span.start);
         let condition = Self::stmt_seq_with_span(condition_span, condition);
 

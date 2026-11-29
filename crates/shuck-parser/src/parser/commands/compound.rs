@@ -314,6 +314,10 @@ impl<'a> Parser<'a> {
             let command_stmts = self.parse_command_list_required()?;
             self.apply_stmt_list_effects(&command_stmts);
             stmts.extend(command_stmts);
+
+            if self.at_zsh_short_compound_body(&stmts) {
+                break;
+            }
         }
 
         Ok(stmts)
@@ -370,9 +374,48 @@ impl<'a> Parser<'a> {
             let command_stmts = self.parse_command_list_required()?;
             self.apply_stmt_list_effects(&command_stmts);
             stmts.extend(command_stmts);
+
+            if self.at_zsh_short_compound_body(&stmts) {
+                break;
+            }
         }
 
         Ok(stmts)
+    }
+
+    /// Whether the parser sits at the body of a zsh short-form `if`, `while`,
+    /// or `until` command, such as `while (( n < 3 )) (( n++ ))`.
+    ///
+    /// zsh only recognizes the short form when the condition ends in a
+    /// self-delimiting command (`[[ ... ]]`, `(( ... ))`, a subshell, ...),
+    /// so the body has to follow the last condition command directly, with no
+    /// list separator in between. The form also needs `SHORT_LOOPS`.
+    pub(super) fn at_zsh_short_compound_body(&mut self, condition: &[Stmt]) -> bool {
+        if self.dialect != ShellDialect::Zsh
+            || condition
+                .last()
+                .is_none_or(|stmt| stmt.terminator.is_some())
+            || !matches!(
+                self.current_token_kind,
+                Some(
+                    TokenKind::Word
+                        | TokenKind::LiteralWord
+                        | TokenKind::QuotedWord
+                        | TokenKind::Assignment
+                        | TokenKind::LeftParen
+                        | TokenKind::DoubleLeftParen
+                        | TokenKind::DoubleLeftBracket
+                )
+            )
+            || self
+                .current_keyword()
+                .is_some_and(Self::is_non_command_keyword)
+            || !self.zsh_short_loops_enabled()
+        {
+            return false;
+        }
+
+        !self.current_token_is_compact_zsh_brace_body()
     }
 
     pub(super) fn current_brace_starts_zsh_loop_body_fact(&mut self) -> bool {

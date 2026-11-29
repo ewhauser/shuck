@@ -206,9 +206,12 @@ mod layout_plan_tests {
             context.source_map(),
             facts.compound_close_span_for_span(command.span),
         );
-        let plan = CompoundBodyPlan::loop_body(site, " ", context);
+        let plan = CompoundBodyPlan::loop_body(site, " ", " ", context);
 
-        assert_eq!(plan.layout(), CompoundBodyLayout::DirectInline);
+        assert_eq!(
+            plan.layout(),
+            CompoundBodyLayout::DirectInline { separator: " " }
+        );
     }
 
     #[test]

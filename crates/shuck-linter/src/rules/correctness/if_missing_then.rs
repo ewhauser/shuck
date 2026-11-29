@@ -35,6 +35,18 @@ fi
     }
 
     #[test]
+    fn ignores_zsh_short_form_if() {
+        let source = "\
+#!/usr/bin/env zsh
+if (( ! a )) a=1
+if [[ -n $a ]] print -r -- $a
+";
+        let diagnostics = test_snippet(source, &LinterSettings::for_rule(Rule::IfMissingThen));
+
+        assert!(diagnostics.is_empty());
+    }
+
+    #[test]
     fn reports_missing_then_from_parse_diagnostics() {
         let source = "\
 #!/bin/sh

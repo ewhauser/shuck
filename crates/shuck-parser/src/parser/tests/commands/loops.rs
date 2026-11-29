@@ -670,3 +670,147 @@ fn test_non_bash_dialects_reject_c_style_for_loops() {
         Error::Parse { message, .. } if message.contains("c-style for loops")
     ));
 }
+
+#[test]
+fn test_parse_zsh_short_until_loop_after_conditional() {
+    let input = "until [[ a -eq 9 ]] ((a++))\nprint $a\n";
+    let script = Parser::with_dialect(input, ShellDialect::Zsh)
+        .parse()
+        .unwrap()
+        .file;
+
+    assert_eq!(script.body.len(), 2);
+    let (compound, _) = expect_compound(&script.body[0]);
+    let AstCompoundCommand::Until(command) = compound else {
+        panic!("expected until loop");
+    };
+    assert_eq!(command.span.slice(input), "until [[ a -eq 9 ]] ((a++))");
+    assert_eq!(command.condition.len(), 1);
+    assert!(matches!(
+        expect_compound(&command.condition[0]).0,
+        AstCompoundCommand::Conditional(_)
+    ));
+    assert_eq!(command.body.len(), 1);
+    assert!(matches!(
+        expect_compound(&command.body[0]).0,
+        AstCompoundCommand::Arithmetic(_)
+    ));
+    assert!(command.done_span.is_none());
+    assert_eq!(expect_simple(&script.body[1]).name.render(input), "print");
+}
+
+#[test]
+fn test_parse_zsh_short_while_loop_body_takes_and_or_list() {
+    let input = "while (( a < 3 )) (( a++ )) && print in; print done\n";
+    let script = Parser::with_dialect(input, ShellDialect::Zsh)
+        .parse()
+        .unwrap()
+        .file;
+
+    assert_eq!(script.body.len(), 2);
+    let (compound, _) = expect_compound(&script.body[0]);
+    let AstCompoundCommand::While(command) = compound else {
+        panic!("expected while loop");
+    };
+    assert_eq!(command.condition.len(), 1);
+    assert_eq!(command.body.len(), 1);
+    assert!(matches!(command.body[0].command, AstCommand::Binary(_)));
+    assert!(command.done_span.is_none());
+    assert_eq!(expect_simple(&script.body[1]).name.render(input), "print");
+}
+
+#[test]
+fn test_parse_zsh_short_while_loop_inside_brace_function() {
+    let input = "f() { while (( a < 3 )) ((a++)) }\n";
+    Parser::with_dialect(input, ShellDialect::Zsh)
+        .parse()
+        .unwrap();
+}
+
+#[test]
+fn test_parse_zsh_while_condition_followed_by_newline_is_not_short_form() {
+    // A newline ends the short form, so the next line stays in the condition.
+    let input = "while (( a < 3 ))\n(( a++ ))\ndo print; done\n";
+    let script = Parser::with_dialect(input, ShellDialect::Zsh)
+        .parse()
+        .unwrap()
+        .file;
+
+    let (compound, _) = expect_compound(&script.body[0]);
+    let AstCompoundCommand::While(command) = compound else {
+        panic!("expected while loop");
+    };
+    assert_eq!(command.condition.len(), 2);
+    assert!(command.done_span.is_some());
+}
+
+#[test]
+fn test_parse_zsh_short_while_loop_rejected_without_shortloops() {
+    let input = "setopt noshortloops\nwhile (( a < 3 )) (( a++ ))\n";
+    assert!(
+        Parser::with_dialect(input, ShellDialect::Zsh)
+            .parse()
+            .is_err()
+    );
+}
+
+#[test]
+fn test_parse_bash_while_does_not_take_zsh_short_form() {
+    let input = "while [[ a -lt 3 ]] ((a++))\n";
+    assert!(
+        Parser::with_dialect(input, ShellDialect::Bash)
+            .parse()
+            .is_err()
+    );
+}
+
+#[test]
+fn test_parse_zsh_short_if_after_arithmetic_condition() {
+    let input = "if (( ! a )) a=1\nprint $a\n";
+    let script = Parser::with_dialect(input, ShellDialect::Zsh)
+        .parse()
+        .unwrap()
+        .file;
+
+    assert_eq!(script.body.len(), 2);
+    let (compound, _) = expect_compound(&script.body[0]);
+    let AstCompoundCommand::If(command) = compound else {
+        panic!("expected if command");
+    };
+    assert_eq!(command.syntax, IfSyntax::Direct);
+    assert_eq!(command.span.slice(input).trim_end(), "if (( ! a )) a=1");
+    assert_eq!(command.condition.len(), 1);
+    assert_eq!(command.then_branch.len(), 1);
+    assert!(command.elif_branches.is_empty());
+    assert!(command.else_branch.is_none());
+}
+
+#[test]
+fn test_parse_zsh_short_if_keeps_then_and_brace_forms() {
+    for input in [
+        "if [[ -n x ]] then print y; fi\n",
+        "if [[ -n x ]] { print y }\n",
+        "if true; { print y; }; then print z; fi\n",
+    ] {
+        let script = Parser::with_dialect(input, ShellDialect::Zsh)
+            .parse()
+            .unwrap()
+            .file;
+        let (compound, _) = expect_compound(&script.body[0]);
+        let AstCompoundCommand::If(command) = compound else {
+            panic!("expected if command for {input:?}");
+        };
+        assert_ne!(command.syntax, IfSyntax::Direct, "{input:?}");
+    }
+}
+
+#[test]
+fn test_parse_zsh_short_if_with_body_before_then_is_an_error() {
+    // zsh reads `print a` as the short-form body, so `then` is unexpected.
+    let input = "if [[ x ]] print a; then print b; fi\n";
+    assert!(
+        Parser::with_dialect(input, ShellDialect::Zsh)
+            .parse()
+            .is_err()
+    );
+}

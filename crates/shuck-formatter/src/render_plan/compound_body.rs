@@ -20,8 +20,14 @@ pub(crate) struct CompoundBodyPlan<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CompoundBodyLayout {
     DoDone(DoDoneBodyLayout),
-    DirectInline,
-    BraceGroup { prefix: &'static str },
+    /// The body shares the header line, as in zsh `repeat 3 print hi`.
+    /// `separator` goes between the header and the body.
+    DirectInline {
+        separator: &'static str,
+    },
+    BraceGroup {
+        prefix: &'static str,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,13 +41,18 @@ impl<'a> CompoundBodyPlan<'a> {
     pub(crate) fn loop_body(
         site: CompoundBodySite<'a>,
         brace_prefix: &'static str,
+        direct_separator: &'static str,
         context: RenderContext<'_, '_>,
     ) -> Self {
         match site.open() {
             CompoundBodyOpen::Keyword("do") => Self::do_done(site, context),
-            CompoundBodyOpen::Direct => {
-                Self::from_layout(site, CompoundBodyLayout::DirectInline, context)
-            }
+            CompoundBodyOpen::Direct => Self::from_layout(
+                site,
+                CompoundBodyLayout::DirectInline {
+                    separator: direct_separator,
+                },
+                context,
+            ),
             CompoundBodyOpen::Group('{') => Self::brace_group(site, brace_prefix, context),
             _ => unreachable!("compound body uses do, direct, or brace syntax"),
         }

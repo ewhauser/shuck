@@ -2337,6 +2337,7 @@ impl<'source, 'options> FormatterFactsBuilder<'source, 'options> {
             shuck_ast::IfSyntax::Brace {
                 left_brace_span, ..
             } => Some(left_brace_span.start.offset()),
+            shuck_ast::IfSyntax::Direct => Some(command.then_branch.span.start.offset()),
         };
         let mut summary = self.visit_sequence(&command.condition, condition_upper_bound, None);
         let brace_syntax = matches!(command.syntax, shuck_ast::IfSyntax::Brace { .. });
