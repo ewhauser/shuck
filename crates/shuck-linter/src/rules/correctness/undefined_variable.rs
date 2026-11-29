@@ -1791,4 +1791,92 @@ declare -A declared=([$declared_key]=value)
             vec!["$target_key", "$id", "$compound_key", "$declared_key"]
         );
     }
+
+    #[test]
+    fn zsh_autoload_completion_files_get_completion_special_parameters() {
+        let source = "\
+#compdef demo
+local curcontext=\"$curcontext\" state line
+typeset -A opt_args
+if (( CURRENT == 2 )); then
+  print -r -- \"${words[1]}\" \"$PREFIX$SUFFIX\" \"$IPREFIX$ISUFFIX\" \"$service\"
+fi
+print -r -- \"${compstate[context]}\" \"$QIPREFIX$QISUFFIX\" \"$ordinary_missing\"
+";
+        let diagnostics = test_snippet(
+            source,
+            &LinterSettings::for_rule(Rule::UndefinedVariable).with_shell(ShellDialect::Zsh),
+        );
+
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.span.slice(source))
+                .collect::<Vec<_>>(),
+            vec!["$ordinary_missing"]
+        );
+    }
+
+    #[test]
+    fn zsh_autoload_helper_files_get_completion_special_parameters() {
+        let source = "\
+#autoload
+local curcontext=$curcontext expl
+_wanted things expl 'thing' compadd -- \"${words[CURRENT]}\" \"$compstate[insert]\"
+print -r -- \"$ordinary_missing\"
+";
+        let diagnostics = test_snippet(
+            source,
+            &LinterSettings::for_rule(Rule::UndefinedVariable).with_shell(ShellDialect::Zsh),
+        );
+
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.span.slice(source))
+                .collect::<Vec<_>>(),
+            vec!["$ordinary_missing"]
+        );
+    }
+
+    #[test]
+    fn zsh_completion_special_parameters_need_an_autoload_tag_on_the_first_line() {
+        let source = "\
+#!/bin/zsh
+#compdef demo
+print -r -- \"${words[1]}\" \"$curcontext\" \"$compstate\"
+";
+        let diagnostics = test_snippet(
+            source,
+            &LinterSettings::for_rule(Rule::UndefinedVariable).with_shell(ShellDialect::Zsh),
+        );
+
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.span.slice(source))
+                .collect::<Vec<_>>(),
+            vec!["${words[1]}", "$curcontext", "$compstate"]
+        );
+    }
+
+    #[test]
+    fn zsh_autoload_tag_does_not_provide_completion_parameters_to_bash() {
+        let source = "\
+#compdef demo
+printf '%s\\n' \"$curcontext\"
+";
+        let diagnostics = test_snippet(
+            source,
+            &LinterSettings::for_rule(Rule::UndefinedVariable).with_shell(ShellDialect::Bash),
+        );
+
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.span.slice(source))
+                .collect::<Vec<_>>(),
+            vec!["$curcontext"]
+        );
+    }
 }

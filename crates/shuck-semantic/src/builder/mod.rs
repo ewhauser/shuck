@@ -231,7 +231,8 @@ impl<'a, 'idx, 'observer> SemanticModelBuilder<'a, 'idx, 'observer> {
             span: file.span,
             bindings: FxHashMap::default(),
         };
-        let runtime = RuntimePrelude::new(shell_profile.dialect, bash_runtime_vars_enabled);
+        let runtime = RuntimePrelude::new(shell_profile.dialect, bash_runtime_vars_enabled)
+            .with_zsh_completion_function(crate::runtime::source_has_zsh_autoload_tag(source));
         // Rough pre-sizing to avoid repeated regrowth of the hottest vectors:
         // references track `$` expansions and bindings track `=` assignments,
         // so byte counts give a cheap upper-ballpark estimate.

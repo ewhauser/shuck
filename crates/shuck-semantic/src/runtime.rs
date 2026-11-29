@@ -258,6 +258,40 @@ const ZSH_PREINITIALIZED_ASSOCIATIVE_ARRAYS: &[&str] = &[
     "widgets",
 ];
 
+// Parameters the zsh completion system (zshcompwid/zshcompsys) has already
+// set up by the time an autoloaded completion function (`#compdef`/`#autoload`)
+// runs. Assigning to them also feeds back into the completion widget, so they
+// count as consumed too.
+const ZSH_COMPLETION_FUNCTION_PREINITIALIZED: &[&str] = &[
+    "CURRENT",
+    "IPREFIX",
+    "ISUFFIX",
+    "PREFIX",
+    "QIPREFIX",
+    "QISUFFIX",
+    "SUFFIX",
+    "compstate",
+    "curcontext",
+    "service",
+    "words",
+];
+
+const ZSH_COMPLETION_FUNCTION_PREINITIALIZED_ARRAYS: &[&str] = &["words"];
+
+const ZSH_COMPLETION_FUNCTION_PREINITIALIZED_ASSOCIATIVE_ARRAYS: &[&str] = &["compstate"];
+
+// Names that completion functions conventionally declare so that compsys
+// helpers such as `_arguments`, `_wanted`, and `_description` can fill them in
+// by name. A declaration without a direct read is the intended pattern.
+const ZSH_COMPLETION_FUNCTION_ALWAYS_USED_BINDINGS: &[&str] = &[
+    "context",
+    "expl",
+    "line",
+    "opt_args",
+    "state",
+    "state_descr",
+];
+
 const ALWAYS_USED_BINDINGS: &[&str] = &["IFS", "PATH", "CDPATH", "COMPREPLY", "FLAGS_PARENT"];
 const BASH_ALWAYS_USED_BINDINGS: &[&str] = &["COMPREPLY"];
 const EMPTY_IMPLICIT_READS: &[&str] = &[];
@@ -278,6 +312,7 @@ pub(crate) struct RuntimePrelude {
     zsh_preinitialized: &'static [&'static str],
     always_used_bindings: &'static [&'static str],
     bash_always_used_bindings: &'static [&'static str],
+    zsh_completion_function: bool,
 }
 
 impl RuntimePrelude {
@@ -290,7 +325,15 @@ impl RuntimePrelude {
             zsh_preinitialized: ZSH_PREINITIALIZED,
             always_used_bindings: ALWAYS_USED_BINDINGS,
             bash_always_used_bindings: BASH_ALWAYS_USED_BINDINGS,
+            zsh_completion_function: false,
         }
+    }
+
+    /// Marks the file as a zsh autoloaded completion function, which runs with
+    /// the completion system's special parameters already in place.
+    pub(crate) fn with_zsh_completion_function(mut self, enabled: bool) -> Self {
+        self.zsh_completion_function = enabled && self.shell_dialect == ShellDialect::Zsh;
+        self
     }
 
     pub(crate) fn bash_enabled(&self) -> bool {
@@ -303,6 +346,8 @@ impl RuntimePrelude {
             || (self.bash_enabled && contains_name(self.bash_preinitialized, name))
             || (self.shell_dialect == ShellDialect::Zsh
                 && contains_name(self.zsh_preinitialized, name))
+            || (self.zsh_completion_function
+                && contains_name(ZSH_COMPLETION_FUNCTION_PREINITIALIZED, name))
     }
 
     pub(crate) fn is_known_runtime_name(&self, name: &Name) -> bool {
@@ -311,17 +356,26 @@ impl RuntimePrelude {
             || is_locale_binding(name)
             || (self.shell_dialect == ShellDialect::Zsh
                 && contains_name(self.zsh_preinitialized, name))
+            || (self.zsh_completion_function
+                && contains_name(ZSH_COMPLETION_FUNCTION_PREINITIALIZED, name))
     }
 
     pub(crate) fn is_preinitialized_array(&self, name: &Name) -> bool {
         (self.bash_enabled && contains_name(BASH_PREINITIALIZED_ARRAYS, name))
             || (self.shell_dialect == ShellDialect::Zsh
                 && contains_name(ZSH_PREINITIALIZED_ARRAYS, name))
+            || (self.zsh_completion_function
+                && contains_name(ZSH_COMPLETION_FUNCTION_PREINITIALIZED_ARRAYS, name))
     }
 
     pub(crate) fn is_preinitialized_associative_array(&self, name: &Name) -> bool {
-        self.shell_dialect == ShellDialect::Zsh
-            && contains_name(ZSH_PREINITIALIZED_ASSOCIATIVE_ARRAYS, name)
+        (self.shell_dialect == ShellDialect::Zsh
+            && contains_name(ZSH_PREINITIALIZED_ASSOCIATIVE_ARRAYS, name))
+            || (self.zsh_completion_function
+                && contains_name(
+                    ZSH_COMPLETION_FUNCTION_PREINITIALIZED_ASSOCIATIVE_ARRAYS,
+                    name,
+                ))
     }
 
     pub(crate) fn preinitialized_names(&self) -> Vec<&'static str> {
@@ -332,6 +386,9 @@ impl RuntimePrelude {
         }
         if self.shell_dialect == ShellDialect::Zsh {
             names.extend_from_slice(self.zsh_preinitialized);
+        }
+        if self.zsh_completion_function {
+            names.extend_from_slice(ZSH_COMPLETION_FUNCTION_PREINITIALIZED);
         }
         names.sort_unstable();
         names.dedup();
@@ -357,6 +414,8 @@ impl RuntimePrelude {
             || contains_name(self.always_used_bindings, name)
             || is_locale_binding(name)
             || (self.bash_enabled && contains_name(self.bash_always_used_bindings, name))
+            || (self.zsh_completion_function
+                && contains_name(ZSH_COMPLETION_FUNCTION_ALWAYS_USED_BINDINGS, name))
     }
 
     pub(crate) fn implicit_reads_for_simple_command(
@@ -372,6 +431,23 @@ impl RuntimePrelude {
     }
 }
 
+/// Returns `true` when `source` is a zsh autoload function file: its first line
+/// is a `#compdef` or `#autoload` tag, which compinit requires on that line.
+#[must_use]
+pub fn source_has_zsh_autoload_tag(source: &str) -> bool {
+    let first_line = source.split_once('\n').map_or(source, |(line, _)| line);
+    is_zsh_autoload_tag_line(first_line)
+}
+
+/// Returns `true` when `line` is a zsh autoload/completion tag comment
+/// (`#compdef …` or `#autoload …`). The tag must directly follow `#`.
+#[must_use]
+pub fn is_zsh_autoload_tag_line(line: &str) -> bool {
+    line.trim_start()
+        .strip_prefix('#')
+        .is_some_and(|comment| comment.starts_with("compdef") || comment.starts_with("autoload"))
+}
+
 fn contains_name(names: &[&str], name: &Name) -> bool {
     names.iter().any(|candidate| *candidate == name.as_str())
 }
@@ -379,4 +455,40 @@ fn contains_name(names: &[&str], name: &Name) -> bool {
 fn is_locale_binding(name: &Name) -> bool {
     let name = name.as_str();
     name == "LANG" || name.starts_with("LC_")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_zsh_autoload_tag_only_on_first_line() {
+        assert!(source_has_zsh_autoload_tag("#compdef git\n_arguments\n"));
+        assert!(source_has_zsh_autoload_tag("#autoload\n"));
+        assert!(!source_has_zsh_autoload_tag("# compdef git\n"));
+        assert!(!source_has_zsh_autoload_tag("#!/bin/zsh\n#compdef git\n"));
+        assert!(!source_has_zsh_autoload_tag(""));
+    }
+
+    #[test]
+    fn completion_function_parameters_require_zsh_and_the_flag() {
+        let words = Name::from("words");
+        let state = Name::from("state");
+
+        let plain = RuntimePrelude::new(ShellDialect::Zsh, false);
+        assert!(!plain.is_preinitialized(&words));
+        assert!(!plain.is_always_used_binding(&state));
+
+        let completion =
+            RuntimePrelude::new(ShellDialect::Zsh, false).with_zsh_completion_function(true);
+        assert!(completion.is_preinitialized(&words));
+        assert!(completion.is_preinitialized_array(&words));
+        assert!(completion.is_preinitialized_associative_array(&Name::from("compstate")));
+        assert!(completion.is_always_used_binding(&state));
+        assert!(!completion.is_preinitialized(&state));
+
+        let bash = RuntimePrelude::new(ShellDialect::Bash, true).with_zsh_completion_function(true);
+        assert!(!bash.is_preinitialized(&words));
+        assert!(!bash.is_always_used_binding(&state));
+    }
 }

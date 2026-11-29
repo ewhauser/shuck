@@ -1984,4 +1984,50 @@ f
 
         assert!(diagnostics.is_empty());
     }
+
+    #[test]
+    fn zsh_autoload_completion_files_treat_compsys_output_names_as_used() {
+        let source = "\
+#compdef demo
+local curcontext=\"$curcontext\" state line context state_descr
+typeset -A opt_args
+local expl
+_wanted things expl 'thing' compadd -- a b c
+compstate[insert]=menu
+local ordinary
+";
+        let diagnostics = test_snippet(
+            source,
+            &LinterSettings::for_rule(Rule::UnusedAssignment).with_shell(ShellDialect::Zsh),
+        );
+
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.span.slice(source))
+                .collect::<Vec<_>>(),
+            vec!["ordinary"]
+        );
+    }
+
+    #[test]
+    fn zsh_compsys_output_names_stay_unused_without_an_autoload_tag() {
+        let source = "\
+#!/bin/zsh
+local state line
+typeset -A opt_args
+";
+        let diagnostics = test_snippet(
+            source,
+            &LinterSettings::for_rule(Rule::UnusedAssignment).with_shell(ShellDialect::Zsh),
+        );
+
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.span.slice(source))
+                .collect::<Vec<_>>(),
+            vec!["state", "line", "opt_args"]
+        );
+    }
 }
