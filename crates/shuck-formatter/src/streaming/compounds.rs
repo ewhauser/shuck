@@ -55,7 +55,18 @@ where
         match command.syntax {
             IfSyntax::ThenFi { .. } => self.format_then_fi_if(command),
             IfSyntax::Brace { .. } => self.format_brace_if(command),
+            IfSyntax::Direct => self.format_direct_if(command),
         }
+    }
+
+    /// Format the zsh short form `if list sublist`, keeping the body on the
+    /// header line. A `then`/`fi` rewrite would also be valid, but keeping the
+    /// author's form matches how short `for` and `repeat` loops are formatted.
+    pub(super) fn format_direct_if(&mut self, command: &IfCommand) -> Result<()> {
+        self.write_text("if ");
+        self.format_inline_stmts(&command.condition)?;
+        self.write_space();
+        self.format_inline_stmts(&command.then_branch)
     }
 
     pub(super) fn format_then_fi_if(&mut self, command: &IfCommand) -> Result<()> {
@@ -654,7 +665,14 @@ where
                 .last()
                 .map(|target| target.word.span.end.offset())
         });
-        let plan = CompoundBodyPlan::loop_body(site, "; ", self.render_context());
+        // `for name in word ...` needs a list terminator before a short-form
+        // body, or the body would be read as more words. The parenthesized
+        // word list delimits itself.
+        let direct_separator = match command.syntax {
+            ForSyntax::InDirect { .. } => "; ",
+            _ => " ",
+        };
+        let plan = CompoundBodyPlan::loop_body(site, "; ", direct_separator, self.render_context());
         self.format_loop_body_plan_after_header(plan, header_end)
     }
 
@@ -757,7 +775,7 @@ where
             self.source_map(),
             self.facts().compound_close_span_for_span(command.span),
         );
-        let plan = CompoundBodyPlan::loop_body(site, " ", self.render_context());
+        let plan = CompoundBodyPlan::loop_body(site, " ", " ", self.render_context());
         self.format_compound_body_plan(plan)
     }
 
@@ -779,8 +797,8 @@ where
             CompoundBodyLayout::DoDone(DoDoneBodyLayout::Multiline { open }) => {
                 self.format_multiline_compound_body_plan(plan, "done", open)?;
             }
-            CompoundBodyLayout::DirectInline => {
-                self.write_space();
+            CompoundBodyLayout::DirectInline { separator } => {
+                self.write_text(separator);
                 self.format_inline_stmts(plan.body())?;
             }
             CompoundBodyLayout::BraceGroup { prefix } => {

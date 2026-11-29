@@ -314,6 +314,10 @@ impl<'a> Parser<'a> {
             let command_stmts = self.parse_command_list_required()?;
             self.apply_stmt_list_effects(&command_stmts);
             stmts.extend(command_stmts);
+
+            if self.at_zsh_short_compound_body(&stmts) {
+                break;
+            }
         }
 
         Ok(stmts)
@@ -370,9 +374,83 @@ impl<'a> Parser<'a> {
             let command_stmts = self.parse_command_list_required()?;
             self.apply_stmt_list_effects(&command_stmts);
             stmts.extend(command_stmts);
+
+            if self.at_zsh_short_compound_body(&stmts) {
+                break;
+            }
         }
 
         Ok(stmts)
+    }
+
+    /// Whether the parser sits at the body of a zsh short-form `if`, `while`,
+    /// or `until` command, such as `while (( n < 3 )) (( n++ ))`.
+    ///
+    /// zsh only recognizes the short form when the condition ends in a
+    /// self-delimiting command (`[[ ... ]]`, `(( ... ))`, a subshell, ...),
+    /// so the body has to follow the last condition command directly, with no
+    /// list separator in between. The form also needs `SHORT_LOOPS`.
+    pub(super) fn at_zsh_short_compound_body(&mut self, condition: &[Stmt]) -> bool {
+        if self.dialect != ShellDialect::Zsh
+            || !condition
+                .last()
+                .is_some_and(Self::stmt_ends_with_self_delimiting_command)
+            || !matches!(
+                self.current_token_kind,
+                Some(
+                    TokenKind::Word
+                        | TokenKind::LiteralWord
+                        | TokenKind::QuotedWord
+                        | TokenKind::Assignment
+                        | TokenKind::LeftParen
+                        | TokenKind::DoubleLeftParen
+                        | TokenKind::DoubleLeftBracket
+                )
+            )
+            || self
+                .current_keyword()
+                .is_some_and(Self::is_non_command_keyword)
+            || !self.current_token_has_leading_whitespace()
+            || !condition
+                .last()
+                .is_some_and(|stmt| self.stmt_starts_after_word_break(stmt))
+            || !self.zsh_short_loops_enabled()
+        {
+            return false;
+        }
+
+        !self.current_token_is_compact_zsh_brace_body()
+    }
+
+    /// Whether `stmt` starts at a word boundary. A statement glued to the
+    /// text before it, such as the `(ib:i+1:)` in `i=$arg[(ib:i+1:)...]`, is a
+    /// fragment of a word the parser did not take in one piece, so what
+    /// follows it cannot be a short-form body.
+    fn stmt_starts_after_word_break(&self, stmt: &Stmt) -> bool {
+        let start = stmt.span.start.offset();
+        start == 0
+            || self
+                .input
+                .as_bytes()
+                .get(start - 1)
+                .is_some_and(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b';' | b'&' | b'|'))
+    }
+
+    /// Whether `stmt` has no list terminator and its last command closes
+    /// itself (`]]`, `))`, `)`, `}`, `done`, ...). A simple command can stop
+    /// short of a token it does not consume, such as a glob qualifier `(N)`,
+    /// and that is never the start of a short-form body.
+    fn stmt_ends_with_self_delimiting_command(stmt: &Stmt) -> bool {
+        if stmt.terminator.is_some() || !stmt.redirects.is_empty() {
+            return false;
+        }
+        match &stmt.command {
+            AstCommand::Compound(_) => true,
+            AstCommand::Binary(binary) => {
+                Self::stmt_ends_with_self_delimiting_command(&binary.right)
+            }
+            _ => false,
+        }
     }
 
     pub(super) fn current_brace_starts_zsh_loop_body_fact(&mut self) -> bool {

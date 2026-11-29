@@ -805,6 +805,9 @@ pub enum IfSyntax {
         left_brace_span: Span,
         right_brace_span: Span,
     },
+    /// zsh short form `if list sublist`, where the body directly follows a
+    /// self-delimiting condition and there is no `elif` or `else`.
+    Direct,
 }
 
 /// For loop.

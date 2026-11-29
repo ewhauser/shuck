@@ -245,6 +245,7 @@ impl<'source> CloseDelimiterCollector<'source> {
                             right_brace_span,
                         );
                     }
+                    IfSyntax::Direct => {}
                 }
                 self.visit_stmt_seq(&command.condition);
                 self.visit_stmt_seq(&command.then_branch);
