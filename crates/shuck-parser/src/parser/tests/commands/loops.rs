@@ -814,3 +814,27 @@ fn test_parse_zsh_short_if_with_body_before_then_is_an_error() {
             .is_err()
     );
 }
+
+#[test]
+fn test_parse_zsh_conditions_that_only_look_like_short_forms() {
+    // Glob qualifiers and subscript flags can leave a `(...)` token that is
+    // glued to the word before it; none of these are short-form bodies.
+    for input in [
+        "if read_file $dir/(energy_full|charge_full)(N); then\n  print ok\nfi\n",
+        "while i=$arg[(ib:i+1:)[\\\\\\\\\\`]]; do\n  break\ndone\n",
+    ] {
+        let script = Parser::with_dialect(input, ShellDialect::Zsh)
+            .parse()
+            .unwrap()
+            .file;
+        assert_eq!(script.body.len(), 1, "{input:?}");
+        let (compound, _) = expect_compound(&script.body[0]);
+        match compound {
+            AstCompoundCommand::If(command) => {
+                assert!(matches!(command.syntax, IfSyntax::ThenFi { .. }));
+            }
+            AstCompoundCommand::While(command) => assert!(command.done_span.is_some()),
+            _ => panic!("unexpected command for {input:?}"),
+        }
+    }
+}
