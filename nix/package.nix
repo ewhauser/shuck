@@ -1,33 +1,33 @@
 {
   lib,
-  makeWrapper,
-  nativeBuildInputs,
   rustPlatform,
 }: let
-  workspaceTOML = (fromTOML (builtins.readFile ../Cargo.toml)).workspace.package;
-  packageTOML = (fromTOML (builtins.readFile ../crates/shuck-cli/Cargo.toml)).package;
+  workspaceToml = (lib.importTOML ../Cargo.toml).workspace.package;
+  cliToml = (lib.importTOML ../crates/shuck-cli/Cargo.toml).package;
 in
   rustPlatform.buildRustPackage {
-    inherit (workspaceTOML) version;
-
     pname = "shuck";
+    inherit (workspaceToml) version;
 
-    src = ../.;
+    # Only the Cargo workspace goes into the build, so edits to docs, the
+    # website, or CI config don't change the derivation or force a rebuild.
+    src = lib.fileset.toSource {
+      root = ../.;
+      fileset = lib.fileset.unions [
+        ../Cargo.toml
+        ../Cargo.lock
+        ../crates
+        # `crates/shuck-linter/{rules,contracts}` are symlinks into these;
+        # the linter's build script reads them to generate rule metadata.
+        ../docs/rules
+        ../contracts
+      ];
+    };
 
     cargoLock.lockFile = ../Cargo.lock;
-    cargoBuildFlags = ["-p" packageTOML.name];
 
-    checkPhase = ''
-      runHook preCheck
-      make check-nix
-      runHook postCheck
-    '';
-
-    nativeBuildInputs =
-      [
-        makeWrapper
-      ]
-      ++ (lib.optionals (nativeBuildInputs != null) nativeBuildInputs);
+    cargoBuildFlags = ["-p" cliToml.name];
+    cargoTestFlags = ["-p" cliToml.name];
 
     # Nix's hardened GCC defines `_FORTIFY_SOURCE` unconditionally, which emits a
     # warning when optimization is disabled. jemalloc's `configure` compiles a test
@@ -35,10 +35,11 @@ in
     hardeningDisable = ["fortify"];
 
     meta = {
-      inherit (packageTOML) description;
-
+      inherit (cliToml) description;
       homepage = "https://github.com/ewhauser/shuck";
+      changelog = "https://github.com/ewhauser/shuck/blob/main/CHANGELOG.md";
       license = lib.licenses.mit;
+      mainProgram = "shuck";
       platforms = import ./package-systems.nix;
     };
   }

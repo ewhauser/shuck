@@ -18,43 +18,41 @@
   }:
     flake-utils.lib.eachDefaultSystem (
       system: let
-        overlays = [(import rust-overlay)];
-        pkgs = import nixpkgs {inherit system overlays;};
+        pkgs = import nixpkgs {
+          inherit system;
+          overlays = [(import rust-overlay)];
+        };
 
+        # Build with the same pinned toolchain that `rust-toolchain.toml` selects
+        # for rustup users, so the package and local builds use one compiler.
         rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
-
         rustPlatform = pkgs.makeRustPlatform {
           cargo = rustToolchain;
           rustc = rustToolchain;
         };
-
-        # Packages used in testing environment.
-        testPackages = with pkgs; [
-          hyperfine
-          samply
-          neovim
-          python3
-          lua
-          shellcheck
-          shfmt
-          zsh
-          cargo-fuzz
-          cargo-shear
-          yq
-        ];
-      in {
-        devShells.default = pkgs.mkShell {
-          packages = testPackages;
-        };
-      } // pkgs.lib.optionalAttrs (builtins.elem system (import ./nix/package-systems.nix)) {
-        packages = rec {
-          shuck = pkgs.callPackage ./nix/package.nix {
-            inherit rustPlatform;
-            nativeBuildInputs = testPackages;
+      in
+        {
+          devShells.default = pkgs.mkShell {
+            packages = with pkgs; [
+              hyperfine
+              samply
+              neovim
+              python3
+              lua
+              shellcheck
+              shfmt
+              zsh
+              cargo-fuzz
+              cargo-shear
+              yq
+            ];
           };
-
-          default = shuck;
-        };
-      }
+        }
+        // pkgs.lib.optionalAttrs (builtins.elem system (import ./nix/package-systems.nix)) {
+          packages = rec {
+            shuck = pkgs.callPackage ./nix/package.nix {inherit rustPlatform;};
+            default = shuck;
+          };
+        }
     );
 }

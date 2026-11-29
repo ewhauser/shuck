@@ -48,5 +48,6 @@ fuzz/artifacts/
 fuzz/target/
 /shuck.cdx.xml
 
-# Nix
-result
+# Nix build output links
+/result
+/result-*
