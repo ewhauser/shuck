@@ -336,6 +336,10 @@ pub struct LinterSettings {
     pub severity_overrides: FxHashMap<Rule, Severity>,
     /// Shell dialect used when the parser did not determine one more specifically.
     pub shell: ShellDialect,
+    /// Whether `shell` was guessed by the host from the file itself (for example its
+    /// extension or content) rather than declared by the user through configuration
+    /// or a command-line override.
+    pub shell_is_inferred: bool,
     /// Shell options assumed to be active before the analyzed source begins.
     pub ambient_shell_options: AmbientShellOptions,
     /// Pre-resolved declarations and effects supplied by the host environment.
@@ -367,6 +371,7 @@ impl Default for LinterSettings {
             rules: Self::default_rules(),
             severity_overrides: FxHashMap::default(),
             shell: ShellDialect::Unknown,
+            shell_is_inferred: false,
             ambient_shell_options: AmbientShellOptions::default(),
             ambient_contracts: Arc::new(ResolvedAmbientContracts::default()),
             analyzed_paths: None,
@@ -526,6 +531,16 @@ impl LinterSettings {
     /// Sets the fallback shell dialect.
     pub fn with_shell(mut self, shell: ShellDialect) -> Self {
         self.shell = shell;
+        self.shell_is_inferred = false;
+        self
+    }
+
+    /// Sets a shell dialect the host guessed from the file rather than one the user
+    /// declared. Analysis uses it the same way as [`Self::with_shell`], but it does not
+    /// count as a declared target shell for rules such as `S043`.
+    pub fn with_inferred_shell(mut self, shell: ShellDialect) -> Self {
+        self.shell = shell;
+        self.shell_is_inferred = true;
         self
     }
 

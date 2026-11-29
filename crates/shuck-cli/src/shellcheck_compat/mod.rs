@@ -923,12 +923,12 @@ fn lint_with_context(
     options: &CompatOptions,
     explicit_paths: BTreeSet<PathBuf>,
 ) -> Result<(Vec<shuck_linter::Diagnostic>, BTreeSet<PathBuf>), CompatCliError> {
-    let shell = options
+    let declared_shell = options
         .shell
         .as_deref()
         .map(parse_shell_override)
-        .transpose()?
-        .unwrap_or_else(|| ShellDialect::infer(source, Some(path)));
+        .transpose()?;
+    let shell = declared_shell.unwrap_or_else(|| ShellDialect::infer(source, Some(path)));
 
     let parse_result = Parser::with_profile(source, shell.shell_profile()).parse();
     let explicit = explicit_paths.into_iter().collect::<Vec<_>>();
@@ -940,7 +940,12 @@ fn lint_with_context(
     };
     let mut rule_options = shuck_linter::LinterRuleOptions::default();
     rule_options.c063.report_unreached_nested_definitions = true;
-    let mut settings = LinterSettings::for_rules(options.enabled_rules.iter()).with_shell(shell);
+    let settings = LinterSettings::for_rules(options.enabled_rules.iter());
+    let mut settings = if declared_shell.is_some() {
+        settings.with_shell(shell)
+    } else {
+        settings.with_inferred_shell(shell)
+    };
     settings.analyzed_paths = Some(Arc::new(explicit.into_iter().collect()));
     settings.report_environment_style_names = options.report_environment_style_names;
     settings.resolve_source_closure = options.external_sources;

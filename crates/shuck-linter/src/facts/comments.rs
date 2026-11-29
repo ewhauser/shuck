@@ -197,11 +197,16 @@ pub(crate) fn build_shebang_header_facts(locator: Locator<'_>) -> ShebangHeaderF
                 .to_ascii_lowercase()
                 .starts_with("shellcheck shell=")
         });
+    let header_declares_shell = first_line_is_header(first_line_text)
+        && has_header_shellcheck_shell_directive(source, line_index);
+    // With no shebang and no `shell=` directive, the script text never says which
+    // shell it targets. Whitespace-only files have nothing to analyze.
     let missing_shebang_line_span = (!first_line_text.trim_start().starts_with("#!")
         && space_after_hash_bang_span.is_none()
         && shebang_not_on_first_line_span.is_none()
         && !first_line_shellcheck_shell_directive
-        && first_line_text.trim_start().starts_with('#'))
+        && !header_declares_shell
+        && !source.trim().is_empty())
     .then(|| line_span(1, first_line_offset, first_line_text));
 
     let shebang_words = first_line_text
@@ -754,6 +759,11 @@ pub(crate) fn case_item_label_comment(
 
         stmt.span.start.line() != line
     })
+}
+
+fn first_line_is_header(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    trimmed.is_empty() || trimmed.starts_with('#')
 }
 
 pub(crate) fn has_header_shellcheck_shell_directive(source: &str, line_index: &LineIndex) -> bool {

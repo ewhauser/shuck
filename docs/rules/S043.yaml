@@ -10,8 +10,8 @@ shells:
   - bash
   - dash
   - ksh
-description: The script has no shebang and starts with a comment.
-rationale: "Add a `#!/bin/bash` or `#!/bin/sh` shebang as the first line."
+description: The target shell is unknown because the script has no shebang or `shell=` directive and no shell was declared for it.
+rationale: "Without a declared shell, checks have to guess which dialect the script uses. Add a shebang such as `#!/bin/bash` or `#!/bin/sh`, a `# shellcheck shell=...` directive, or configure the shell. A shell-specific extension such as `.bash` or `.ksh` also counts; a plain `.sh` extension does not."
 safe_fix: false
 fix_description: null
 source:

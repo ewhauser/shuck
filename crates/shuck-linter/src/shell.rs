@@ -76,6 +76,14 @@ impl ShellDialect {
             .unwrap_or(path_dialect)
     }
 
+    /// Returns whether a file path alone names a specific target shell.
+    ///
+    /// A `.sh` extension is deliberately not treated as a declaration: it marks a
+    /// shell script without saying which shell is meant to run it.
+    pub fn is_declared_by_path(path: &Path) -> bool {
+        !matches!(Self::infer_from_path(path), Self::Unknown | Self::Sh)
+    }
+
     pub fn infer_from_path(path: &Path) -> Self {
         match path
             .extension()

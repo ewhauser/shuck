@@ -27,6 +27,7 @@ pub struct Checker<'a> {
     first_parse_error: Option<(usize, usize)>,
     diagnostics: Vec<Diagnostic>,
     reported: FxHashSet<DiagnosticKey>,
+    shell_declared_by_context: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -77,7 +78,20 @@ impl<'a> Checker<'a> {
             first_parse_error,
             diagnostics: Vec::new(),
             reported: FxHashSet::default(),
+            shell_declared_by_context: false,
         }
+    }
+
+    /// Records whether the target shell was declared outside the script text, through
+    /// settings or a shell-specific file name.
+    pub fn with_shell_declared_by_context(mut self, declared: bool) -> Self {
+        self.shell_declared_by_context = declared;
+        self
+    }
+
+    /// Whether the target shell was declared outside the script text.
+    pub fn shell_declared_by_context(&self) -> bool {
+        self.shell_declared_by_context
     }
 
     pub fn semantic(&self) -> &'a shuck_semantic::SemanticModel {
