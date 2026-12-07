@@ -1672,6 +1672,30 @@ fn check_add_ignore_reports_remaining_parse_errors() {
 }
 
 #[test]
+fn check_quoted_parameter_pattern_with_slash() {
+    let tempdir = tempdir().unwrap();
+    let script = tempdir.path().join("pattern.bash");
+    fs::write(
+        &script,
+        r#"#!/bin/bash
+value=x
+printf '%s\n' "${value/'/$literal'/ok}" "${value/"/word"/$missing}"
+"#,
+    )
+    .unwrap();
+
+    let mut cmd = Command::cargo_bin("shuck").unwrap();
+    cmd.current_dir(tempdir.path())
+        .args(["check", "--no-cache", "--select", "C005,C006"])
+        .arg(script);
+    cmd.assert()
+        .code(1)
+        .stdout(predicate::str::contains("warning[C005]"))
+        .stdout(predicate::str::contains("error[C006]: variable `missing`").count(1))
+        .stdout(predicate::str::contains("error[C006]: variable `literal`").not());
+}
+
+#[test]
 fn check_add_ignore_leaves_uneditable_trailing_comment_lines_failing() {
     let tempdir = tempdir().unwrap();
     let script = tempdir.path().join("warn.sh");
