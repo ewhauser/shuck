@@ -867,6 +867,24 @@ default_unchanged_ast_cases! {
         "result=$(echo foo # keep comment\necho bar)\n";
 }
 
+// Regression tests for #1415: whitespace at the start of a line that continues
+// a quoted string inside `<( )` belongs to the string and must not be re-indented.
+default_unchanged_ast_cases! {
+    keeps_double_quoted_multiline_literal_in_inline_process_substitution:
+        "out=$(cat <(printf \"%s\\n\" \"x\n    indented four\"))\nprintf \"%s\\n\" \"$out\"\n";
+    keeps_single_quoted_multiline_literal_in_inline_process_substitution:
+        "cat <(printf '%s\\n' 'x\n    indented four')\n";
+}
+
+default_format_ast_cases! {
+    keeps_awk_program_in_done_process_substitution:
+        "while read -r line; do\n  echo \"$line\"\ndone < <(awk '\n    { print $1 }\n    END { print \"x\" }' file)\n"
+        => "while read -r line; do\n\techo \"$line\"\ndone < <(awk '\n    { print $1 }\n    END { print \"x\" }' file)\n";
+    keeps_multiline_literal_in_nested_process_substitution:
+        "f() {\n  cat <(printf '%s\\n' 'a\n    b')\n}\n"
+        => "f() {\n\tcat <(printf '%s\\n' 'a\n    b')\n}\n";
+}
+
 default_format_ast_cases! {
     command_substitutions_with_heredocs_use_block_layout:
         "result=$(cat <<EOF\nhello\nEOF\n)\n"
