@@ -1561,7 +1561,17 @@ pub(super) fn push_source_indented_inline_command_substitution(
         .map(|indent| normalized_source_inline_indent(indent, options))
         .collect::<Vec<_>>();
     let fallback_indent = raw_indents.first().map(String::as_str).unwrap_or("");
+    let mut literal = LiteralLineTracker::default();
     for (index, line) in rendered.lines().enumerate() {
+        let starts_in_literal = literal.in_literal();
+        literal.scan_line(line);
+        if index > 0 && starts_in_literal {
+            // The line continues a quoted string, so its leading whitespace
+            // is part of the string's value and must be kept as written.
+            target.push('\n');
+            target.push_str(line);
+            continue;
+        }
         if index > 0 {
             target.push('\n');
             let indent = raw_indents
