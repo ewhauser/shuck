@@ -1561,20 +1561,30 @@ pub(super) fn push_source_indented_inline_command_substitution(
         .map(|indent| normalized_source_inline_indent(indent, options))
         .collect::<Vec<_>>();
     let fallback_indent = raw_indents.first().map(String::as_str).unwrap_or("");
+    let mut quote = LiteralLineTracker::default();
     for (index, line) in rendered.lines().enumerate() {
         if index > 0 {
             target.push('\n');
+        }
+        // Leading whitespace on a line that begins inside a quoted literal is
+        // part of the string's value, not shell indentation. Re-indenting such
+        // a line would change what the script produces, so copy it verbatim.
+        if quote.in_literal() {
+            target.push_str(line);
+            quote.scan_line(line);
+            continue;
+        }
+        if index > 0 {
             let indent = raw_indents
                 .get(index - 1)
                 .map(String::as_str)
                 .unwrap_or(fallback_indent);
             target.push_str(indent);
-        }
-        if index == 0 {
-            target.push_str(line);
-        } else {
             target.push_str(line.trim_start_matches([' ', '\t']));
+        } else {
+            target.push_str(line);
         }
+        quote.scan_line(line);
     }
 }
 
