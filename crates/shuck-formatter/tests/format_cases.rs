@@ -1612,6 +1612,13 @@ default_format_ast_cases! {
 }
 
 default_unchanged_ast_cases! {
+    preserves_string_indent_inside_inline_process_substitution:
+        "out=$(cat <(printf \"%s\\n\" \"x\n    indented four\"))\n";
+    preserves_single_quoted_string_indent_inside_inline_process_substitution:
+        "out=$(cat <(printf '%s\\n' 'x\n    indented four'))\n";
+}
+
+default_unchanged_ast_cases! {
     preserves_process_substitution_attached_after_equals:
         "setfacl --restore=<(grep -E -v '^# (owner|group):' \"$tmp_file\")\n";
     preserves_inline_multiline_process_substitution_continuations:
