@@ -170,6 +170,14 @@ impl<'a> Parser<'a> {
                     continue;
                 }
 
+                if let Some(quote) = replacement_pattern_quote_at(chars) {
+                    for _ in 0..quote.len {
+                        Self::next_word_char_unwrap(chars, cursor);
+                    }
+                    end = *cursor;
+                    continue;
+                }
+
                 if ch == '$' {
                     let mut lookahead = chars.clone();
                     lookahead.next();
@@ -232,6 +240,21 @@ impl<'a> Parser<'a> {
                 if ch == '\\' {
                     Self::next_word_char_unwrap(chars, cursor);
                     escaped = true;
+                    end = *cursor;
+                    continue;
+                }
+                if let Some(quote) = replacement_pattern_quote_at(chars) {
+                    let mut remaining = quote.len;
+                    while remaining > 0 {
+                        let consumed = Self::next_word_char_unwrap(chars, cursor);
+                        remaining -= 1;
+                        if consumed == '\x00' && remaining > 0 {
+                            pattern.push(Self::next_word_char_unwrap(chars, cursor));
+                            remaining -= 1;
+                        } else {
+                            pattern.push(consumed);
+                        }
+                    }
                     end = *cursor;
                     continue;
                 }
@@ -1109,4 +1132,54 @@ fn substitution_matches_at(haystack: &str, offset: usize, inner_text: &str) -> b
     bytes.starts_with(b"$(")
         && bytes[2..].starts_with(inner_text.as_bytes())
         && bytes.get(2 + inner_text.len()) == Some(&b')')
+}
+
+/// A quoted run that starts at the front of a replacement pattern.
+struct ReplacementPatternQuote {
+    /// Number of characters from the opening quote through the closing one.
+    len: usize,
+}
+
+/// Recognizes a quoted run (`'...'`, `$'...'`, or `"..."`) at the front of
+/// `chars` that closes before the operand ends.
+///
+/// A `/` or `}` inside such a run is quoted text, so it must not end the
+/// pattern of `${name/pattern/replacement}`. An opening quote that never
+/// closes is left for the caller to treat as a plain character.
+fn replacement_pattern_quote_at(
+    chars: &std::iter::Peekable<std::str::Chars<'_>>,
+) -> Option<ReplacementPatternQuote> {
+    let mut lookahead = chars.clone();
+    let mut len = 0usize;
+    let mut opener = lookahead.next()?;
+    len += 1;
+    let ansi_c = opener == '$';
+    if ansi_c {
+        opener = lookahead.next()?;
+        len += 1;
+        if opener != '\'' {
+            return None;
+        }
+    } else if opener != '\'' && opener != '"' {
+        return None;
+    }
+
+    let backslash_escapes = ansi_c || opener == '"';
+    while let Some(ch) = lookahead.next() {
+        len += 1;
+        match ch {
+            // An escape marker keeps the next character literal.
+            '\x00' => {
+                lookahead.next()?;
+                len += 1;
+            }
+            '\\' if backslash_escapes => {
+                lookahead.next()?;
+                len += 1;
+            }
+            _ if ch == opener => return Some(ReplacementPatternQuote { len }),
+            _ => {}
+        }
+    }
+    None
 }
