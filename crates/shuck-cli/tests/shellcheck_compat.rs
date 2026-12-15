@@ -1078,3 +1078,50 @@ fn compat_skips_unknown_target_shell_when_shell_is_declared() {
         );
     }
 }
+
+#[test]
+fn compat_resolves_source_paths_relative_to_invocation_directory() {
+    let tempdir = tempdir().unwrap();
+    fs::create_dir_all(tempdir.path().join("hooks/lib")).unwrap();
+    fs::write(
+        tempdir.path().join("hooks/lib/util.sh"),
+        "#!/bin/sh\nhelper() { echo hi; }\n",
+    )
+    .unwrap();
+
+    for script in [
+        "#!/bin/sh\n. hooks/lib/util.sh\nhelper\n",
+        "#!/bin/sh\n# shellcheck source=hooks/lib/util.sh\n. \"$(dirname \"$0\")/lib/util.sh\"\nhelper\n",
+    ] {
+        fs::write(tempdir.path().join("hooks/run.sh"), script).unwrap();
+        let output = run_compat(
+            [
+                "--norc",
+                "--include=SC1091",
+                "-f",
+                "json1",
+                "hooks/run.sh",
+                "hooks/lib/util.sh",
+            ]
+            .as_slice(),
+            tempdir.path(),
+        );
+        assert_eq!(output.status.code(), Some(0), "script: {script}");
+        assert_eq!(
+            json1_comments(&output),
+            Vec::<Value>::new(),
+            "script: {script}"
+        );
+    }
+
+    fs::write(
+        tempdir.path().join("hooks/run.sh"),
+        "#!/bin/sh\n. hooks/lib/missing.sh\n",
+    )
+    .unwrap();
+    let output = run_compat(
+        ["--norc", "-f", "json1", "hooks/run.sh"].as_slice(),
+        tempdir.path(),
+    );
+    assert!(has_comment(&json1_comments(&output), "hooks/run.sh", 1091));
+}

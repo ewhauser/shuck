@@ -1085,6 +1085,13 @@ impl shuck_semantic::SourcePathResolver for CompatSourceResolver {
                 resolved.push(candidate_path);
             }
         }
+        // ShellCheck resolves relative `source` operands and directive paths
+        // against the directory it was invoked from, so scripts that name
+        // helpers from the repository root resolve when run from there.
+        let cwd_candidate = self.cwd.join(candidate);
+        if cwd_candidate.is_file() && !resolved.contains(&cwd_candidate) {
+            resolved.push(cwd_candidate);
+        }
         resolved
     }
 
