@@ -52,6 +52,72 @@ fn server_exits_cleanly_when_stdin_reaches_eof() {
 }
 
 #[test]
+fn server_sends_fallback_tracing_to_stderr() {
+    use serde_json::{Value, json};
+
+    let root = tempdir().unwrap();
+    for log_file in [None, Some(root.path())] {
+        let tracing = log_file.map_or_else(|| json!({}), |path| json!({ "logFile": path }));
+        let messages = [
+            json!({
+                "id": 1, "method": "initialize",
+                "params": { "capabilities": {}, "initializationOptions": { "tracing": tracing } },
+            }),
+            json!({ "method": "initialized", "params": {} }),
+            json!({
+                "id": 2, "method": "workspace/executeCommand",
+                "params": { "command": "shuck.printDebugInformation" },
+            }),
+            json!({ "id": 3, "method": "shutdown" }),
+            json!({ "method": "exit" }),
+        ];
+        let mut input = Vec::new();
+        for mut message in messages {
+            message["jsonrpc"] = json!("2.0");
+            let body = message.to_string();
+            write!(input, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        }
+
+        let result = Command::cargo_bin("shuck")
+            .unwrap()
+            .current_dir(root.path())
+            .arg("server")
+            .write_stdin(input)
+            .timeout(Duration::from_secs(5))
+            .assert()
+            .success()
+            .stderr(predicate::str::contains(
+                "shuck server state: open_documents=0",
+            ));
+        let output = result.get_output();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            stderr.contains("failed to open shuck LSP log file"),
+            log_file.is_some(),
+            "{stderr}"
+        );
+
+        let mut stdout = output.stdout.as_slice();
+        for id in 1..=3 {
+            let mut header = String::new();
+            stdout.read_line(&mut header).unwrap();
+            let length = header
+                .strip_prefix("Content-Length: ")
+                .expect("stdout must start with an LSP frame")
+                .trim_end()
+                .parse::<usize>()
+                .unwrap();
+            let (body, rest) = stdout.strip_prefix(b"\r\n").unwrap().split_at(length);
+            let response: Value = serde_json::from_slice(body).unwrap();
+            assert_eq!(response["id"], id);
+            assert!(response.get("result").is_some(), "{response}");
+            stdout = rest;
+        }
+        assert!(stdout.is_empty(), "unexpected data after the LSP responses");
+    }
+}
+
+#[test]
 fn server_reports_invalid_initialization_without_waiting_for_stdin_eof() {
     let mut child = ProcessCommand::new(assert_cmd::cargo::cargo_bin("shuck"))
         .arg("server")
