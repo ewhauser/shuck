@@ -1764,6 +1764,46 @@ fn test_parameter_replacement_pattern_stays_source_backed() {
 }
 
 #[test]
+fn test_parameter_replacement_pattern_keeps_quoted_slashes() {
+    // Regression test for #1406.
+    for (input, pattern_text, replacement_text) in [
+        ("echo \"${r/'/$m'/T}\"\n", "'/$m'", "T"),
+        ("echo ${r//\"a/b\"/T}\n", "\"a/b\"", "T"),
+        ("echo ${r/$'a/b'/T}\n", "$'a/b'", "T"),
+        ("echo ${r/'}'/T}\n", "'}'", "T"),
+        ("echo ${r/it's/T}\n", "it's", "T"),
+    ] {
+        let script = Parser::new(input).parse().unwrap().file;
+        let AstCommand::Simple(command) = &script.body[0].command else {
+            panic!("expected simple command");
+        };
+        let word = &command.args[0];
+        let part = match &word.parts[0].kind {
+            WordPart::DoubleQuoted { parts, .. } => &parts[0].kind,
+            part => part,
+        };
+
+        let (_, operator, _) = expect_parameter_operation_part(part);
+        let (ParameterOp::ReplaceFirst {
+            pattern,
+            replacement,
+            ..
+        }
+        | ParameterOp::ReplaceAll {
+            pattern,
+            replacement,
+            ..
+        }) = operator
+        else {
+            panic!("expected replacement operator for {input:?}");
+        };
+
+        assert_eq!(pattern.span.slice(input), pattern_text, "{input:?}");
+        assert_eq!(replacement.slice(input), replacement_text, "{input:?}");
+    }
+}
+
+#[test]
 fn test_parameter_trim_pattern_preserves_quoted_fragments_around_expansions() {
     let input = "echo ${var#\"pre\"$suffix'-'*}\n";
     let script = Parser::new(input).parse().unwrap().file;

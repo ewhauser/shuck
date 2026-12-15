@@ -135,6 +135,28 @@ mod tests {
     use crate::{LinterSettings, Rule, ShellDialect};
 
     #[test]
+    fn quoted_slash_in_replacement_pattern_does_not_split_the_pattern() {
+        // Regression test for #1406: the `/` inside the single-quoted pattern
+        // is literal, so `$reviewed_meta` stays inside the quotes.
+        let source = "\
+#!/usr/bin/env bash
+r=x
+y=\"${r/'/$reviewed_meta'/true}\"
+z=${r//'a/$quoted_all'/b}
+w=\"${r/$'x/$ansi_c'/b}\"
+echo \"$y$z$w$replacement_missing${r/'/'/$in_replacement}\"
+";
+        let diagnostics = test_snippet(source, &LinterSettings::for_rule(Rule::UndefinedVariable));
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.span.slice(source))
+                .collect::<Vec<_>>(),
+            vec!["$replacement_missing", "$in_replacement"]
+        );
+    }
+
+    #[test]
     fn zsh_subscript_flags_with_nested_modifier_are_not_variables() {
         let source = "#!/bin/zsh\ntypeset -a arr=(a/b c)\ntok=a/b\nif (( ${arr[(Ie)${tok:t}]} )); then print hit; fi\nif (( ${arr[(Ie)${tok:-x}]} )); then print hit; fi\nprint $missing\n";
         let diagnostics = test_snippet(source, &LinterSettings::for_rule(Rule::UndefinedVariable));
