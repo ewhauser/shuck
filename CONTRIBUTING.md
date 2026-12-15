@@ -442,3 +442,17 @@ make bench-macro              # Hyperfine comparison vs ShellCheck (requires Nix
 ## License
 
 By contributing, you agree that your contributions will be licensed under the [MIT License](LICENSE).
+
+### Recovering a failed GitHub release
+
+If a tagged release's artifact build fails and its GitHub release is still a
+draft, merge the workflow fix first. Then retry the build from the existing tag
+using the **Release** workflow on `main`:
+
+```bash
+gh workflow run release.yml --ref main -f tag=vX.Y.Z
+```
+
+The recovery checks out the commit already named by the tag. It uses the fixed
+workflow from `main`, rebuilds the artifacts, and publishes the existing draft.
+Do not move the tag or rerun a failed job if its original workflow is broken.

@@ -43,24 +43,62 @@ on:
     tags:
       - '**[0-9]+.[0-9]+.[0-9]+*'
 
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing vX.Y.Z tag with a draft GitHub release
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   # Run 'dist plan' (or host) to determine what tasks we need to do
   plan:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: "ubuntu-22.04"
     permissions:
       contents: write
     outputs:
       val: ${{ steps.plan.outputs.manifest }}
-      tag: ${{ !github.event.pull_request && github.ref_name || '' }}
-      tag-flag: ${{ !github.event.pull_request && format('--tag={0}', github.ref_name) || '' }}
-      publishing: ${{ !github.event.pull_request }}
+      tag: ${{ steps.source.outputs.tag }}
+      tag-flag: ${{ format('--tag={0}', steps.source.outputs.tag) }}
+      commit: ${{ steps.source.outputs.commit }}
+      publishing: ${{ steps.source.outcome == 'success' }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Resolve release source
+        id: source
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          commit="$GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag="$INPUT_TAG"
+            if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Recovery requires an existing stable vX.Y.Z tag." >&2
+              exit 1
+            fi
+            if [[ "$(gh release view "$tag" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" != "true" ]]; then
+              echo "No draft release for $tag." >&2
+              exit 1
+            fi
+            commit="$(gh api "repos/$REPOSITORY/commits/refs/tags/$tag" --jq .sha)"
+            [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          fi
+          printf 'tag=%s\ncommit=%s\n' "$tag" "$commit" >> "$GITHUB_OUTPUT"
+          printf 'Building %s from %s\n' "$tag" "$commit"
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
           submodules: recursive
+          ref: ${{ steps.source.outputs.commit }}
       - name: Install dist
         # we specify bash to get pipefail; it guards against the `curl` command
         # failing. otherwise `sh` won't catch that `curl` returned non-0
@@ -93,9 +131,9 @@ jobs:
       # but also really annoying to build CI around when it needs secrets to work right.)
       - id: plan
         env:
-          DIST_PLAN_ARGS: ${{ (!github.event.pull_request && format('host --steps=create --tag={0}', github.ref_name)) || 'plan' }}
+          RELEASE_TAG: ${{ steps.source.outputs.tag }}
         run: |
-          dist ${DIST_PLAN_ARGS} --output-format=json > plan-dist-manifest.json
+          dist host --steps=create --tag="$RELEASE_TAG" --output-format=json > plan-dist-manifest.json
           echo "dist ran successfully"
           cat plan-dist-manifest.json
           echo "manifest=$(jq -c "." plan-dist-manifest.json)" >> "$GITHUB_OUTPUT"
@@ -142,6 +180,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+          ref: ${{ needs.plan.outputs.commit }}
       - name: Install Rust non-interactively if not already installed
         if: ${{ matrix.container }}
         run: |
@@ -150,6 +189,7 @@ jobs:
             echo "$HOME/.cargo/bin" >> $GITHUB_PATH
           fi
       - name: Install dist
+        if: runner.os != 'Windows'
         shell: bash
         env:
           DIST_VERSION: v0.31.0
@@ -167,6 +207,30 @@ jobs:
             exit 1
           fi
           sh "$installer"
+      - name: Install dist on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          DIST_VERSION: v0.31.0
+          WINDOWS_DIST_SHA256: a14e17557b269b101405e0cc6b647581d56313c954a51c7fddd423bba21e17b2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          $zip = Join-Path $dir 'cargo-dist.zip'
+          $url = "https://github.com/axodotdev/cargo-dist/releases/download/$env:DIST_VERSION/cargo-dist-x86_64-pc-windows-msvc.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          if ($env:WINDOWS_DIST_SHA256 -notmatch '^[0-9a-f]{64}$' -or
+              (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $env:WINDOWS_DIST_SHA256) {
+            throw 'cargo-dist Windows archive checksum verification failed'
+          }
+          $bin = Join-Path $dir 'bin'
+          Expand-Archive -LiteralPath $zip -DestinationPath $bin
+          $version = & (Join-Path $bin 'dist.exe') --version
+          if ($LASTEXITCODE -ne 0 -or $version -ne ('cargo-dist ' + $env:DIST_VERSION.Substring(1))) {
+            throw "Unexpected cargo-dist version: $version"
+          }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $bin -Encoding utf8
       # Get the dist-manifest
       - name: Fetch local artifacts
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
@@ -223,6 +287,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+          ref: ${{ needs.plan.outputs.commit }}
       - name: Install cached dist
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
@@ -283,6 +348,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+          ref: ${{ needs.plan.outputs.commit }}
       - name: Install cached dist
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
@@ -331,13 +397,20 @@ jobs:
           PRERELEASE_FLAG: "${{ fromJson(steps.host.outputs.manifest).announcement_is_prerelease && '--prerelease' || '' }}"
           ANNOUNCEMENT_TITLE: "${{ fromJson(steps.host.outputs.manifest).announcement_title }}"
           ANNOUNCEMENT_BODY: "${{ fromJson(steps.host.outputs.manifest).announcement_github_body }}"
-          RELEASE_COMMIT: "${{ github.sha }}"
+          RELEASE_COMMIT: ${{ needs.plan.outputs.commit }}
           NEEDS_PLAN_OUTPUTS_TAG: ${{ needs.plan.outputs.tag }}
         run: |
           # release-please creates the GitHub Release as a draft with changelog
           # notes. Upload archives to the draft, then publish it — this way the
           # release only becomes visible (and immutable) once assets are attached.
           # If release-please hasn't created one yet, fall back to creating it here.
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            # Refuse to publish if someone moved the tag or published the draft
+            # while the artifacts were building.
+            live_commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$NEEDS_PLAN_OUTPUTS_TAG" --jq .sha)"
+            [[ "$live_commit" == "$RELEASE_COMMIT" ]] || exit 1
+            [[ "$(gh release view "$NEEDS_PLAN_OUTPUTS_TAG" --json isDraft --jq .isDraft)" == "true" ]] || exit 1
+          fi
           if gh release view "${NEEDS_PLAN_OUTPUTS_TAG}" >/dev/null 2>&1; then
             gh release upload "${NEEDS_PLAN_OUTPUTS_TAG}" artifacts/* --clobber
             gh release edit "${NEEDS_PLAN_OUTPUTS_TAG}" --draft=false
@@ -410,3 +483,4 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+          ref: ${{ needs.plan.outputs.commit }}
