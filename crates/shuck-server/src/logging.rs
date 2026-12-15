@@ -6,9 +6,11 @@ use tracing::level_filters::LevelFilter;
 use tracing_subscriber::FmtSubscriber;
 
 pub(crate) fn init_logging(log_level: LogLevel, log_file: Option<&Path>) {
+    // Stdout is reserved for LSP messages.
     let builder = FmtSubscriber::builder()
         .with_max_level(log_level.level_filter())
-        .with_ansi(false);
+        .with_ansi(false)
+        .with_writer(std::io::stderr);
     if let Some(log_file) = log_file {
         match OpenOptions::new().create(true).append(true).open(log_file) {
             Ok(file) => {
