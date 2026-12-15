@@ -528,6 +528,13 @@ pub trait SourcePathResolver {
     fn source_root_base(&self) -> Option<PathBuf> {
         None
     }
+
+    /// Directory the tool was invoked from. `# shellcheck source=` paths are
+    /// conventionally relative to it, so they are also tried against it.
+    /// Defaults to the process working directory when `None`.
+    fn working_directory(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 impl<F> SourcePathResolver for F

@@ -135,7 +135,7 @@ where
             cache_tag,
         },
         resolve_settings,
-        |_, _, settings| Ok(settings.clone()),
+        |_, _, _, settings| Ok(settings.clone()),
     )
 }
 
@@ -148,7 +148,9 @@ where
     T: Clone + Serialize + DeserializeOwned,
     C: CacheKey,
     F: FnMut(&ProjectRoot) -> Result<S>,
-    K: FnMut(&ProjectRoot, &[DiscoveredFile], &S) -> Result<C>,
+    // Receives the run's own files, then every discovered file across all
+    // runs (so keys can depend on inputs from sibling project roots).
+    K: FnMut(&ProjectRoot, &[DiscoveredFile], &[DiscoveredFile], &S) -> Result<C>,
 {
     let discovery =
         discover_files_with_status(request.inputs, request.cwd, request.discovery_options)?;
@@ -161,9 +163,9 @@ where
             message: error.message,
         })
         .collect();
-    let files = discovery.files;
+    let all_files = discovery.files;
     let mut groups: BTreeMap<ProjectRoot, Vec<DiscoveredFile>> = BTreeMap::new();
-    for file in files {
+    for file in all_files.iter().cloned() {
         groups
             .entry(file.project_root.clone())
             .or_default()
@@ -176,7 +178,7 @@ where
         let cache = if request.no_cache {
             None
         } else {
-            let cache_settings = resolve_cache_key(&project_root, &files, &settings)?;
+            let cache_settings = resolve_cache_key(&project_root, &files, &all_files, &settings)?;
             Some(PackageCache::<T>::open(
                 request.cache_root,
                 project_root.canonical_root.clone(),

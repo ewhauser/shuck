@@ -145,9 +145,10 @@ pub(super) fn check_stdin(
     let source_resolver = NativeSourceResolver::new(
         file.project_root.canonical_root.clone(),
         settings.source_paths.clone(),
-    );
+    )
+    .with_working_directory(cwd.to_path_buf());
     let closure_resolver: Option<&(dyn shuck_semantic::SourcePathResolver + Send + Sync)> =
-        source_resolver.has_roots().then_some(&source_resolver);
+        Some(&source_resolver);
 
     let mut checked_source = source;
     let mut parse_result = Parser::with_dialect(&checked_source, shell.parser_dialect()).parse();

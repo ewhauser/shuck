@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::Result;
 use rayon::prelude::*;
@@ -58,7 +59,7 @@ pub(super) fn run_check_with_cwd(
                 &args.zsh_plugin_resolution,
             )
         },
-        |_, files, settings| Ok(CheckCacheSettings::new(settings, files)),
+        |_, files, all_files, settings| Ok(CheckCacheSettings::new(settings, files, all_files)),
     )?;
     let mut runs = prepared.runs;
     let shellcheck_map = ShellCheckCodeMap::default();
@@ -90,19 +91,23 @@ pub(super) fn run_check_with_cwd(
         );
     }
 
+    // Every shell input on the command line is part of the analysis, whichever
+    // project root it was grouped under. Without a config file each input's
+    // directory is its own root, so a per-run set would treat `lib/util.sh`
+    // as unavailable to `run.sh` even when both were passed together.
+    let analyzed_paths = LinterSettings::analyzed_path_set(
+        runs.iter()
+            .flat_map(|run| run.files.iter())
+            .filter(|file| file.kind == FileKind::Shell)
+            .map(|file| file.absolute_path.clone()),
+    );
+
     for mut run in runs {
         let project_settings = run.settings.clone();
-        let direct_input_paths = run
-            .files
-            .iter()
-            .filter(|file| file.kind == FileKind::Shell)
-            .map(|file| file.absolute_path.clone())
-            .collect::<Vec<_>>();
-        let analyzed_paths = LinterSettings::analyzed_path_set(direct_input_paths.iter().cloned());
         let linter_settings = project_settings
             .linter_settings
             .clone()
-            .with_analyzed_path_set(analyzed_paths);
+            .with_analyzed_path_set(Arc::clone(&analyzed_paths));
         // Relative `[lint] source-paths` resolve against the project root (where
         // the config lives), falling back to the process cwd.
         let source_root_base = run
@@ -111,11 +116,12 @@ pub(super) fn run_check_with_cwd(
             .map(|file| file.project_root.canonical_root.clone())
             .unwrap_or_else(|| cwd.to_path_buf());
         let source_resolver =
-            NativeSourceResolver::new(source_root_base, project_settings.source_paths.clone());
-        // Extra search roots for the closure; when none are configured the
-        // closure's own base-directory resolution already covers relative hints.
+            NativeSourceResolver::new(source_root_base, project_settings.source_paths.clone())
+                .with_working_directory(cwd.to_path_buf());
+        // Extra search roots for the closure, plus the invocation directory
+        // that `# shellcheck source=` paths are conventionally relative to.
         let closure_resolver: Option<&(dyn shuck_semantic::SourcePathResolver + Send + Sync)> =
-            source_resolver.has_roots().then_some(&source_resolver);
+            Some(&source_resolver);
         let mut follow_worklist: Vec<(PathBuf, DiscoveredFile)> = Vec::new();
         let pending = run.take_pending_files_with_validator(
             |_, cached| Ok(cached.dependencies_match()),
@@ -209,11 +215,18 @@ pub(super) fn run_check_with_cwd(
         let followed_settings = project_settings
             .linter_settings
             .clone()
-            .with_analyzed_path_set(LinterSettings::analyzed_path_set(
-                direct_input_paths
+            .with_analyzed_path_set(Arc::new(
+                analyzed_paths
                     .iter()
                     .cloned()
-                    .chain(followed_files.iter().map(|file| file.absolute_path.clone())),
+                    .chain(
+                        LinterSettings::analyzed_path_set(
+                            followed_files.iter().map(|file| file.absolute_path.clone()),
+                        )
+                        .iter()
+                        .cloned(),
+                    )
+                    .collect(),
             ));
 
         for file in followed_files {

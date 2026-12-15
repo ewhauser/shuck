@@ -74,6 +74,13 @@ impl SourceRef {
             .is_some_and(|directive| directive.origin == SourceDirectiveOrigin::Shuck)
     }
 
+    /// Whether a ShellCheck-compatible `# shellcheck source=` directive
+    /// annotated this reference.
+    pub fn has_shellcheck_directive(&self) -> bool {
+        self.directive
+            .is_some_and(|directive| directive.origin == SourceDirectiveOrigin::ShellCheck)
+    }
+
     /// Whether the annotating directive asks for the target to be linted as
     /// an additional input (`lint=true`).
     pub fn lints_target(&self) -> bool {
