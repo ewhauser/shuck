@@ -17,14 +17,23 @@ use crate::discover::{DiscoveredFile, FileKind};
 pub(super) struct CheckCacheSettings {
     effective: EffectiveCheckSettings,
     analyzed_paths: Vec<PathBuf>,
+    /// Shell inputs discovered under other project roots in the same
+    /// invocation. They join this run's analyzed set, so a sourced file passed
+    /// on the command line counts as analyzed even when it lives elsewhere.
+    sibling_analyzed_paths: Vec<PathBuf>,
     source_resolution_home: Option<PathBuf>,
 }
 
 impl CheckCacheSettings {
-    pub(super) fn new(settings: &ResolvedCheckSettings, files: &[DiscoveredFile]) -> Self {
+    pub(super) fn new(
+        settings: &ResolvedCheckSettings,
+        files: &[DiscoveredFile],
+        all_files: &[DiscoveredFile],
+    ) -> Self {
         Self {
             effective: settings.effective.clone(),
             analyzed_paths: analyzed_shell_relative_paths(files),
+            sibling_analyzed_paths: sibling_shell_absolute_paths(files, all_files),
             source_resolution_home: std::env::var_os("HOME").map(PathBuf::from),
         }
     }
@@ -35,6 +44,7 @@ impl CacheKey for CheckCacheSettings {
         state.write_tag(b"check-cache-settings");
         self.effective.cache_key(state);
         self.analyzed_paths.cache_key(state);
+        self.sibling_analyzed_paths.cache_key(state);
         self.source_resolution_home.cache_key(state);
     }
 }
@@ -49,6 +59,23 @@ fn analyzed_shell_relative_paths(files: &[DiscoveredFile]) -> Vec<PathBuf> {
     paths.dedup();
     paths
 }
+fn sibling_shell_absolute_paths(
+    files: &[DiscoveredFile],
+    all_files: &[DiscoveredFile],
+) -> Vec<PathBuf> {
+    let Some(project_root) = files.first().map(|file| &file.project_root) else {
+        return Vec::new();
+    };
+    let mut paths = all_files
+        .iter()
+        .filter(|file| file.kind == FileKind::Shell && &file.project_root != project_root)
+        .map(|file| file.absolute_path.clone())
+        .collect::<Vec<_>>();
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct CheckCacheData {
     pub(super) diagnostics: Vec<CachedDisplayedDiagnostic>,
@@ -486,6 +513,106 @@ mod tests {
         );
     }
 
+    fn untracked_source_args(paths: &[&str]) -> CheckCommand {
+        let mut args = check_args(false);
+        args.paths = paths.iter().map(PathBuf::from).collect();
+        args.rule_selection.select = Some(vec![RuleSelector::Rule(Rule::UntrackedSourceFile)]);
+        args
+    }
+
+    fn write_hooks_fixture(root: &Path, run_source: &str) {
+        fs::create_dir_all(root.join("hooks/lib")).unwrap();
+        fs::write(root.join("hooks/run.sh"), run_source).unwrap();
+        fs::write(
+            root.join("hooks/lib/util.sh"),
+            "#!/usr/bin/env bash\nhelper() { echo hi; }\n",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn inputs_in_sibling_directories_share_the_analyzed_set_without_config() {
+        // With no config file every input's directory is its own project root,
+        // so these two inputs land in separate runs. The sourced helper is
+        // still on the command line and must count as analyzed.
+        let tempdir = tempdir().unwrap();
+        write_hooks_fixture(
+            tempdir.path(),
+            "#!/usr/bin/env bash\n. lib/util.sh\nhelper\n",
+        );
+        let broad_args = untracked_source_args(&["hooks/run.sh", "hooks/lib/util.sh"]);
+        let narrow_args = untracked_source_args(&["hooks/run.sh"]);
+        let run = |args: &CheckCommand| {
+            run_check_with_cwd(
+                args,
+                &ConfigArguments::default(),
+                tempdir.path(),
+                &cache_root(tempdir.path()),
+            )
+            .unwrap()
+        };
+
+        let broad = run(&broad_args);
+        assert!(
+            broad.diagnostics.is_empty(),
+            "{:?}",
+            diagnostic_codes(&broad)
+        );
+
+        // The cached result for `run.sh` must not leak into a run where the
+        // helper is no longer an input.
+        let narrow = run(&narrow_args);
+        assert_eq!(narrow.cache_hits, 0);
+        assert_eq!(diagnostic_codes(&narrow), vec!["C003"]);
+
+        let broad_again = run(&broad_args);
+        assert_eq!(broad_again.cache_hits, 2);
+        assert!(
+            broad_again.diagnostics.is_empty(),
+            "{:?}",
+            diagnostic_codes(&broad_again)
+        );
+    }
+
+    #[test]
+    fn shellcheck_source_directive_resolves_from_invocation_directory() {
+        let tempdir = tempdir().unwrap();
+        write_hooks_fixture(
+            tempdir.path(),
+            "#!/usr/bin/env bash\n# shellcheck source=hooks/lib/util.sh\n. \"$(dirname \"$0\")/lib/util.sh\"\nhelper\n",
+        );
+        let mut args = untracked_source_args(&["hooks/run.sh", "hooks/lib/util.sh"]);
+        args.no_cache = true;
+
+        let report = run_check_with_cwd(
+            &args,
+            &ConfigArguments::default(),
+            tempdir.path(),
+            &cache_root(tempdir.path()),
+        )
+        .unwrap();
+        assert!(
+            report.diagnostics.is_empty(),
+            "{:?}",
+            diagnostic_codes(&report)
+        );
+
+        // A directive path that exists nowhere is still reported.
+        fs::write(
+            tempdir.path().join("hooks/run.sh"),
+            "#!/usr/bin/env bash\n# shellcheck source=hooks/lib/missing.sh\n. \"$x\"\n",
+        )
+        .unwrap();
+        let report = run_check_with_cwd(
+            &args,
+            &ConfigArguments::default(),
+            tempdir.path(),
+            &cache_root(tempdir.path()),
+        )
+        .unwrap();
+        assert_eq!(diagnostic_codes(&report), vec!["C003"]);
+    }
+
     #[test]
     fn cache_key_includes_home_for_home_relative_source_resolution() {
         let tempdir = tempdir().unwrap();
@@ -521,7 +648,7 @@ mod tests {
             project_root,
             kind: FileKind::Shell,
         }];
-        let base = CheckCacheSettings::new(&settings, &files);
+        let base = CheckCacheSettings::new(&settings, &files, &files);
 
         let first = CheckCacheSettings {
             source_resolution_home: Some(PathBuf::from("/tmp/home-a")),

@@ -17,13 +17,25 @@ use shuck_semantic::{SourcePathResolver, SourceRef};
 pub struct NativeSourceResolver {
     cwd: PathBuf,
     source_paths: Vec<String>,
+    working_directory: Option<PathBuf>,
 }
 
 impl NativeSourceResolver {
     /// Creates a resolver whose relative `source_paths` resolve against `cwd`,
     /// normally the project root that holds the config file.
     pub fn new(cwd: PathBuf, source_paths: Vec<String>) -> Self {
-        Self { cwd, source_paths }
+        Self {
+            cwd,
+            source_paths,
+            working_directory: None,
+        }
+    }
+
+    /// Records the directory the command was invoked from, used as a fallback
+    /// base for `# shellcheck source=` directive paths.
+    pub fn with_working_directory(mut self, working_directory: PathBuf) -> Self {
+        self.working_directory = Some(working_directory);
+        self
     }
 
     /// Whether any extra roots are configured. When empty, the closure's own
@@ -46,7 +58,13 @@ impl SourcePathResolver for NativeSourceResolver {
     }
 
     fn source_root_base(&self) -> Option<PathBuf> {
-        Some(self.cwd.clone())
+        // With no configured roots, keep the closure's historical base (the
+        // process working directory) for directive `source-path=` roots.
+        self.has_roots().then(|| self.cwd.clone())
+    }
+
+    fn working_directory(&self) -> Option<PathBuf> {
+        self.working_directory.clone()
     }
 }
 

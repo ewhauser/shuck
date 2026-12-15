@@ -1408,6 +1408,12 @@ fn source_candidates(
             source_candidates_from_template(template, call_args, source_path)
         }
     };
+    if source_ref.has_shellcheck_directive()
+        && let SourceRefKind::Directive(path) = &source_ref.kind
+        && let Some(resolved) = shellcheck_directive_target(source_ref, path, source_path, context)
+    {
+        return vec![resolved.to_string_lossy().into_owned()];
+    }
     if source_ref.source_paths.is_empty() {
         return candidates;
     }
@@ -1425,6 +1431,49 @@ fn source_candidates(
             .unwrap_or(candidate)
         })
         .collect()
+}
+
+/// Resolves a `# shellcheck source=` path. ShellCheck users write these
+/// directive paths relative to where ShellCheck runs (usually the repository
+/// root), so after the annotating file's directory and any directive search
+/// roots, the path is also tried against the project root and the process
+/// working directory. Returns `None` when nothing exists on disk, leaving the
+/// raw candidate to the ordinary resolution path.
+fn shellcheck_directive_target(
+    source_ref: &crate::SourceRef,
+    candidate: &str,
+    source_path: &Path,
+    context: &SourceClosureLookupContext<'_>,
+) -> Option<PathBuf> {
+    let root_base = source_root_base(context);
+    if let Some(found) = crate::resolve_candidate_targets(
+        source_path,
+        candidate,
+        &source_ref.source_paths,
+        &root_base,
+    ) {
+        return Some(found);
+    }
+    if let Some(resolver) = context.source_path_resolver
+        && let Some(found) = resolver
+            .resolve_candidate_paths(source_path, candidate)
+            .into_iter()
+            .next()
+    {
+        return Some(found);
+    }
+    let candidate_path = Path::new(candidate);
+    if candidate_path.is_absolute() {
+        return None;
+    }
+    let working_directory = context
+        .source_path_resolver
+        .and_then(SourcePathResolver::working_directory)
+        .or_else(|| std::env::current_dir().ok());
+    std::iter::once(root_base)
+        .chain(working_directory)
+        .map(|base| base.join(candidate_path))
+        .find(|path| path.is_file())
 }
 
 fn source_root_base(context: &SourceClosureLookupContext<'_>) -> PathBuf {

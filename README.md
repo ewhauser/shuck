@@ -352,7 +352,12 @@ any configured `source-paths`; the nearest match wins. A `lint=true` target is
 linted like a directly checked file: its own `source` statements are imported
 for symbol resolution, and nested `lint=true` directives inside it are honored
 transitively. The ShellCheck-compatible `# shellcheck source=<path>` directive
-is recognized too.
+is recognized too. Because ShellCheck users usually write those paths relative
+to the directory ShellCheck runs from, a `# shellcheck source=` path that is
+not found next to the annotating file or under `source-paths` is also tried
+against the project root and the directory `shuck` was invoked from. Files
+passed on the same command line count as part of the analysis even when they
+live in different directories.
 
 Configure resolution and target linting in `.shuck.toml`:
 
