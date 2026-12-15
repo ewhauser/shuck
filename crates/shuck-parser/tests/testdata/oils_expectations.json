@@ -646,5 +646,13 @@
   "oils/zsh-large-corpus-regressions.test.sh": {
     "expectation": "skip",
     "reason": "zsh-only regression snippets are covered by the zsh-mode parser corpus test"
+  },
+  "oils/parse-errors.test.sh::{ is its own word, needs a space": {
+    "expectation": "parse_err",
+    "reason": "a `{` glued to a word is plain text in bash, so the later lone `}` is a syntax error (bash -n rejects it)"
+  },
+  "oils/parse-errors.test.sh::} on the second line": {
+    "expectation": "parse_err",
+    "reason": "a `{` glued to a word is plain text in bash, so the later lone `}` is a syntax error (bash -n rejects it)"
   }
 }

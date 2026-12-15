@@ -176,8 +176,17 @@ impl<'a> Lexer<'a> {
                     Some(LexedToken::punctuation(TokenKind::LeftBrace))
                 } else if self.brace_literal_starts_case_pattern_delimiter() {
                     self.read_word_starting_with("{", start)
-                } else {
+                } else if self.initial_zsh_options.is_some()
+                    || self.looks_like_command_local_brace_literal()
+                {
+                    // zsh accepts compact brace bodies such as `f() {echo hi }`, so keep
+                    // reading through to the matching `}` there.
                     self.read_brace_literal_word()
+                } else {
+                    // Outside zsh, a `{` whose matching `}` is not in the same command is
+                    // plain word text; it must not swallow the commands after it.
+                    self.consume_ascii_chars(1);
+                    self.read_word_starting_with("{", start)
                 }
             }
             '}' => {

@@ -991,3 +991,62 @@ fn test_bash_and_mksh_dialects_accept_double_bracket_conditionals() {
         .parse()
         .unwrap();
 }
+
+#[test]
+fn test_parse_conditional_regex_bracket_expression_with_literal_left_bracket() {
+    // A `[` inside a bracket expression is an ordinary member, so `[^[]` and `[[]`
+    // close at the first `]` and must not swallow the closing `]]`.
+    for (input, regex) in [
+        ("[[ $o =~ [^[] ]] && echo y\n", "[^[]"),
+        ("[[ $o =~ ([^[]|a)+ ]] && echo y\n", "([^[]|a)+"),
+        ("[[ $o =~ []] ]] && echo y\n", "[]]"),
+        ("[[ $o =~ [^]]x ]] && echo y\n", "[^]]x"),
+        (
+            "[[ $o =~ [[:alpha:][.-.]] ]] && echo y\n",
+            "[[:alpha:][.-.]]",
+        ),
+        (
+            "[[ $option =~ ^([^=<{().[]|\\.[A-Za-z0-9])+=? ]] && echo y\n",
+            "^([^=<{().[]|\\.[A-Za-z0-9])+=?",
+        ),
+    ] {
+        let script = Parser::new(input).parse().unwrap().file;
+        assert_eq!(script.body.len(), 1, "{input:?}");
+        assert_eq!(
+            expect_binary(&script.body[0]).op,
+            BinaryOp::And,
+            "{input:?}"
+        );
+
+        let binary = expect_binary(&script.body[0]);
+        let (compound, _) = expect_compound(&binary.left);
+        let AstCompoundCommand::Conditional(command) = compound else {
+            panic!("expected conditional for {input:?}");
+        };
+        let ConditionalExpr::Binary(cond) = &command.expression else {
+            panic!("expected binary conditional for {input:?}");
+        };
+        let ConditionalExpr::Regex(right) = cond.right.as_ref() else {
+            panic!("expected regex rhs for {input:?}");
+        };
+        assert_eq!(right.span.slice(input), regex);
+    }
+}
+
+#[test]
+fn test_parse_unmatched_left_brace_in_regex_keeps_following_command() {
+    let input = "[[ $o =~ (<{|a) ]] && echo y\n";
+    let script = Parser::new(input).parse().unwrap().file;
+    assert_eq!(script.body.len(), 1);
+    assert_eq!(expect_binary(&script.body[0]).op, BinaryOp::And);
+}
+
+#[test]
+fn test_parse_brace_literal_with_blanks_stays_one_word_inside_brace_group() {
+    // `{443, 8443}` is not a brace expansion, but its `}` must not close the
+    // surrounding brace group either.
+    let input = "f() {\n  nft add rule x udp dport {443, 8443} return\n}\n";
+    let script = Parser::new(input).parse().unwrap().file;
+    assert_eq!(script.body.len(), 1);
+    expect_function(&script.body[0]);
+}

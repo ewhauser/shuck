@@ -285,7 +285,7 @@ impl<'a> Parser<'a> {
         let mut text = String::new();
         let mut paren_depth = 0_i32;
         let mut brace_depth = 0_i32;
-        let mut bracket_depth = 0_i32;
+        let mut bracket = BracketExpressionScan::default();
         let mut in_single = false;
         let mut in_double = false;
         let mut in_backtick = false;
@@ -300,7 +300,7 @@ impl<'a> Parser<'a> {
                 && !escaped
                 && paren_depth == 0
                 && brace_depth == 0
-                && bracket_depth == 0
+                && !bracket.is_open()
             {
                 if rest.starts_with("]]")
                     || rest.starts_with("&&")
@@ -318,13 +318,26 @@ impl<'a> Parser<'a> {
             }
 
             let ch = self.input[cursor.offset()..].chars().next()?;
+            let quoted = in_single || in_double || in_backtick;
             cursor.advance(ch);
             text.push(ch);
 
             if escaped {
                 escaped = false;
+                bracket.note_member();
                 prev_char = Some(ch);
                 continue;
+            }
+
+            if bracket.is_open()
+                && !quoted
+                && brace_depth == 0
+                && !matches!(ch, '\\' | '\'' | '"' | '`' | '$')
+            {
+                let next = self.input[cursor.offset()..].chars().next();
+                bracket.consume(ch, next);
+            } else if bracket.is_open() {
+                bracket.note_member();
             }
 
             match ch {
@@ -340,8 +353,7 @@ impl<'a> Parser<'a> {
                     brace_depth += 1
                 }
                 '}' if !in_single && !in_double && brace_depth > 0 => brace_depth -= 1,
-                '[' if !in_single && !in_double => bracket_depth += 1,
-                ']' if !in_single && !in_double && bracket_depth > 0 => bracket_depth -= 1,
+                '[' if !quoted && brace_depth == 0 && !bracket.is_open() => bracket.open(),
                 _ => {}
             }
 
@@ -831,5 +843,68 @@ impl<'a> Parser<'a> {
         }
 
         None
+    }
+}
+
+/// Tracks a bracket expression (`[...]`) while scanning a `[[ ]]` operand.
+///
+/// Inside a bracket expression a `[` is an ordinary member unless it starts a
+/// `[:class:]`, `[=equiv=]`, or `[.collating.]` element, and a `]` that
+/// immediately follows the opening `[` (or `[^` / `[!`) is a literal member
+/// rather than the closing bracket. Treating every `[` as nesting would make an
+/// operand such as `[^[]` swallow the closing `]]` of the conditional.
+#[derive(Debug, Default)]
+struct BracketExpressionScan {
+    open: bool,
+    /// No member has been read yet, so `^`/`!` negates and `]` is literal.
+    at_start: bool,
+    /// Whether a negation marker has already been consumed at the start.
+    negated: bool,
+    /// The delimiter of an open `[:` / `[=` / `[.` element, if any.
+    element: Option<char>,
+    /// The previous character inside the current element.
+    element_prev: Option<char>,
+}
+
+impl BracketExpressionScan {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn open(&mut self) {
+        *self = Self {
+            open: true,
+            at_start: true,
+            ..Self::default()
+        };
+    }
+
+    fn note_member(&mut self) {
+        self.at_start = false;
+    }
+
+    fn consume(&mut self, ch: char, next: Option<char>) {
+        if let Some(delimiter) = self.element {
+            if ch == ']' && self.element_prev == Some(delimiter) {
+                self.element = None;
+                self.element_prev = None;
+            } else {
+                self.element_prev = Some(ch);
+            }
+            return;
+        }
+
+        match ch {
+            '^' | '!' if self.at_start && !self.negated => self.negated = true,
+            ']' if self.at_start => self.at_start = false,
+            ']' => *self = Self::default(),
+            '[' if matches!(next, Some(':' | '=' | '.')) => {
+                self.at_start = false;
+                self.element = next;
+                // The delimiter right after `[` cannot also close the element.
+                self.element_prev = Some('[');
+            }
+            _ => self.at_start = false,
+        }
     }
 }

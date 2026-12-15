@@ -806,6 +806,19 @@ impl<'a> Lexer<'a> {
     /// Check whether a mid-word `{...}` segment can stay attached to the current
     /// word without crossing a top-level word boundary.
     pub(in crate::parser) fn looks_like_mid_word_brace_segment(&self) -> bool {
+        self.brace_segment_closes_before_boundary(false)
+    }
+
+    /// Check whether a word-leading `{` finds its matching `}` before the end of
+    /// the current simple command. Blanks may appear in between (for example
+    /// `{443, 8443}` stays one literal), but a newline, a control or redirection
+    /// operator, or an unbalanced `)` ends the search, so an unmatched `{` cannot
+    /// swallow later commands.
+    pub(in crate::parser) fn looks_like_command_local_brace_literal(&self) -> bool {
+        self.brace_segment_closes_before_boundary(true)
+    }
+
+    fn brace_segment_closes_before_boundary(&self, allow_blanks: bool) -> bool {
         const MAX_LOOKAHEAD: usize = 10_000;
 
         let mut chars = self.lookahead_chars();
@@ -834,7 +847,9 @@ impl<'a> Lexer<'a> {
                 && !escaped
                 && brace_depth == 1
                 && paren_depth == 0
-                && matches!(ch, ' ' | '\t' | '\n' | ';' | '|' | '&' | '<' | '>')
+                && (matches!(ch, '\n' | ';' | '|' | '&' | '<' | '>')
+                    || (!allow_blanks && matches!(ch, ' ' | '\t'))
+                    || (allow_blanks && ch == ')'))
             {
                 return false;
             }
