@@ -443,16 +443,13 @@ make bench-macro              # Hyperfine comparison vs ShellCheck (requires Nix
 
 By contributing, you agree that your contributions will be licensed under the [MIT License](LICENSE).
 
-### Recovering a failed GitHub release
+### Recovering the v0.2.13 GitHub release
 
-If a tagged release's artifact build fails and its GitHub release is still a
-draft, merge the workflow fix first. Then retry the build from the existing tag
-using the **Release** workflow on `main`:
+After the Windows workflow fix is on `main`, rebuild the existing draft with:
 
 ```bash
-gh workflow run release.yml --ref main -f tag=vX.Y.Z
+gh workflow run release.yml --ref main -f tag=v0.2.13
 ```
 
-The recovery checks out the commit already named by the tag. It uses the fixed
-workflow from `main`, rebuilds the artifacts, and publishes the existing draft.
-Do not move the tag or rerun a failed job if its original workflow is broken.
+This one-time recovery is pinned to the original v0.2.13 commit. It refuses to
+run if the tag moved or the release is no longer a draft. Keep the tag unchanged.

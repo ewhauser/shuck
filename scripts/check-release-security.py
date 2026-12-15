@@ -29,6 +29,9 @@ DIST_INSTALLER_SHA256 = (
 
 # Windows runners need not have unzip in Git Bash. Pin the native archive and
 # extract it with PowerShell instead of running the POSIX installer there.
+RECOVERY_TAG = "v0.2.13"
+RECOVERY_COMMIT = "dcfb6bf1329b2688e927849f8607319c01bf0fca"
+
 WINDOWS_DIST_SHA256 = "a14e17557b269b101405e0cc6b647581d56313c954a51c7fddd423bba21e17b2"
 
 # Jobs the hardening below depends on. A regenerated workflow that drops or renames
@@ -421,7 +424,7 @@ def apply_recovery(content):
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing vX.Y.Z tag with a draft GitHub release
+        description: Recover the existing v0.2.13 GitHub release draft
         required: true
         type: string
 
@@ -460,8 +463,8 @@ jobs:
           commit="$GITHUB_SHA"
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             tag="$INPUT_TAG"
-            if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "Recovery requires an existing stable vX.Y.Z tag." >&2
+            if [[ "$tag" != "@RECOVERY_TAG@" ]]; then
+              echo "Recovery is only enabled for @RECOVERY_TAG@." >&2
               exit 1
             fi
             if [[ "$(gh release view "$tag" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" != "true" ]]; then
@@ -469,16 +472,22 @@ jobs:
               exit 1
             fi
             commit="$(gh api "repos/$REPOSITORY/commits/refs/tags/$tag" --jq .sha)"
-            [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || exit 1
+            if [[ "$commit" != "@RECOVERY_COMMIT@" ]]; then
+              echo "Recovery tag does not point to its approved source commit." >&2
+              exit 1
+            fi
           fi
           printf 'tag=%s\ncommit=%s\n' "$tag" "$commit" >> "$GITHUB_OUTPUT"
           printf 'Building %s from %s\n' "$tag" "$commit"
 """
     checkouts = content.split(checkout)
     # Plan, platform, global, host and announce each use the same source commit.
-    refs = ["steps.source.outputs.commit"] + ["needs.plan.outputs.commit"] * 4
-    for i, ref in enumerate(refs):
-        checkouts[i] += (source if i == 0 else "") + checkout + "\n          ref: " + "${{ " + ref + " }}"
+    source = source.replace("@RECOVERY_TAG@", RECOVERY_TAG).replace("@RECOVERY_COMMIT@", RECOVERY_COMMIT)
+    # Resolve and compare the live tag above, but do not feed user-supplied
+    # refs or API outputs to a checkout on the privileged default branch.
+    ref = "${{ github.event_name == 'workflow_dispatch' && '" + RECOVERY_COMMIT + "' || github.sha }}"
+    for i in range(5):
+        checkouts[i] += (source if i == 0 else "") + checkout + "\n          ref: " + ref
     content = "".join(checkouts)
 
     replace_once(f"          DIST_PLAN_ARGS: {PLAN_EXPRESSION}", "          RELEASE_TAG: ${{ steps.source.outputs.tag }}")

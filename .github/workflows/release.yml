@@ -46,7 +46,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing vX.Y.Z tag with a draft GitHub release
+        description: Recover the existing v0.2.13 GitHub release draft
         required: true
         type: string
 
@@ -81,8 +81,8 @@ jobs:
           commit="$GITHUB_SHA"
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             tag="$INPUT_TAG"
-            if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "Recovery requires an existing stable vX.Y.Z tag." >&2
+            if [[ "$tag" != "v0.2.13" ]]; then
+              echo "Recovery is only enabled for v0.2.13." >&2
               exit 1
             fi
             if [[ "$(gh release view "$tag" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" != "true" ]]; then
@@ -90,7 +90,10 @@ jobs:
               exit 1
             fi
             commit="$(gh api "repos/$REPOSITORY/commits/refs/tags/$tag" --jq .sha)"
-            [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || exit 1
+            if [[ "$commit" != "dcfb6bf1329b2688e927849f8607319c01bf0fca" ]]; then
+              echo "Recovery tag does not point to its approved source commit." >&2
+              exit 1
+            fi
           fi
           printf 'tag=%s\ncommit=%s\n' "$tag" "$commit" >> "$GITHUB_OUTPUT"
           printf 'Building %s from %s\n' "$tag" "$commit"
@@ -98,7 +101,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-          ref: ${{ steps.source.outputs.commit }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'dcfb6bf1329b2688e927849f8607319c01bf0fca' || github.sha }}
       - name: Install dist
         # we specify bash to get pipefail; it guards against the `curl` command
         # failing. otherwise `sh` won't catch that `curl` returned non-0
@@ -180,7 +183,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-          ref: ${{ needs.plan.outputs.commit }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'dcfb6bf1329b2688e927849f8607319c01bf0fca' || github.sha }}
       - name: Install Rust non-interactively if not already installed
         if: ${{ matrix.container }}
         run: |
@@ -287,7 +290,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-          ref: ${{ needs.plan.outputs.commit }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'dcfb6bf1329b2688e927849f8607319c01bf0fca' || github.sha }}
       - name: Install cached dist
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
@@ -348,7 +351,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-          ref: ${{ needs.plan.outputs.commit }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'dcfb6bf1329b2688e927849f8607319c01bf0fca' || github.sha }}
       - name: Install cached dist
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
@@ -483,4 +486,4 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-          ref: ${{ needs.plan.outputs.commit }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'dcfb6bf1329b2688e927849f8607319c01bf0fca' || github.sha }}

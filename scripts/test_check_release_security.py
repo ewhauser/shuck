@@ -404,17 +404,19 @@ class CheckReleaseSecurityTests(unittest.TestCase):
                 no_gate = workflow.replace("        if: runner.os != 'Windows'\n", "")
                 self.assertIn("POSIX dist installer must not run on Windows", check(no_gate))
 
-    def test_manual_recovery_only_resolves_an_existing_stable_draft(self):
+    def test_manual_recovery_only_resolves_the_pinned_draft(self):
         import os
 
         workflow = RELEASE_WORKFLOW.read_text()
         index = workflow.index("      - name: Resolve release source")
         script = workflow[index:].split("        run: |\n", 1)[1].split("      - uses:", 1)[0]
-        pinned = "a" * 40
+        pinned = MODULE.RECOVERY_COMMIT
         for input_tag, draft, sha, accepted in (
             ("v0.2.13", "true", pinned, True),
             ("v0.2.13", "false", pinned, False),
             ("v0.2.13", "true", "", False),
+            ("v0.2.13", "true", "a" * 40, False),
+            ("v0.2.12", "true", pinned, False),
             ("release-branch", "true", pinned, False),
             ("v0.2.13-rc.1", "true", pinned, False),
         ):
