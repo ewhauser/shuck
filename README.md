@@ -398,6 +398,12 @@ root), or an absolute path (used as-is). `source-paths` roots are relative to
 the project root; the token `SCRIPTDIR` means the annotating file's directory.
 This works the same in `shuck check` and in the editor (LSP call hierarchy).
 
+ShellCheck-compatible mode (`SHUCK_SHELLCHECK_COMPAT=1`, or running the binary
+as `shellcheck`) mirrors ShellCheck's configuration instead. Its search roots
+come from `-P`/`--source-path` and `source-path=` in `.shellcheckrc`, not from
+`.shuck.toml`, and relative `source` operands and directive paths are also
+tried against the directory the command was run from.
+
 ## Configuration
 
 Project settings live in `.shuck.toml` or `shuck.toml`. Shuck walks up from each
