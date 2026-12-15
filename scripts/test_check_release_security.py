@@ -250,7 +250,7 @@ class CheckReleaseSecurityTests(unittest.TestCase):
         )
         self.assertIn("          GH_TOKEN: ${{ secrets.RELEASE_PAT }}", fixed)
         self.assertIn(
-            "          dist ${DIST_PLAN_ARGS} --output-format=json > plan-dist-manifest.json",
+            '          dist host --steps=create --tag="$RELEASE_TAG" --output-format=json > plan-dist-manifest.json',
             fixed,
         )
         self.assertIn(
@@ -335,7 +335,7 @@ class CheckReleaseSecurityTests(unittest.TestCase):
 
     def test_ref_name_interpolated_into_run_is_reported(self) -> None:
         workflow = RELEASE_WORKFLOW.read_text().replace(
-            "          dist ${DIST_PLAN_ARGS} --output-format=json",
+            '          dist host --steps=create --tag="$RELEASE_TAG" --output-format=json',
             "          dist host --tag=${{ github.ref_name }} --output-format=json",
         )
 
@@ -377,7 +377,7 @@ class CheckReleaseSecurityTests(unittest.TestCase):
 
     def test_unverified_dist_installer_is_reported(self) -> None:
         workflow = RELEASE_WORKFLOW.read_text()
-        start = workflow.index("      - name: Install dist\n        shell: bash\n        env:")
+        start = workflow.index("      - name: Install dist\n        if: runner.os")
         end = workflow.index("      # Get the dist-manifest")
         piped = (
             workflow[:start]
@@ -391,6 +391,72 @@ class CheckReleaseSecurityTests(unittest.TestCase):
             "dist installer is piped to a shell without checksum verification", issues
         )
         self.assertEqual(check(fix(piped)), [])
+
+    def test_windows_installer_is_native_and_pinned_after_regeneration(self):
+        generated = (TESTDATA / "cargo-dist-release.yml").read_text()
+        for workflow in (RELEASE_WORKFLOW.read_text(), fix(generated)):
+            with self.subTest(workflow=workflow):
+                self.assertIn("\n".join(MODULE.windows_dist_install_lines()), workflow)
+                no_pin = workflow.replace("Get-FileHash", "Write-Output")
+                self.assertIn(
+                    "Windows build is missing the pinned native dist install step", check(no_pin)
+                )
+                no_gate = workflow.replace("        if: runner.os != 'Windows'\n", "")
+                self.assertIn("POSIX dist installer must not run on Windows", check(no_gate))
+
+    def test_manual_recovery_only_resolves_the_pinned_draft(self):
+        import os
+
+        workflow = RELEASE_WORKFLOW.read_text()
+        index = workflow.index("      - name: Resolve release source")
+        script = workflow[index:].split("        run: |\n", 1)[1].split("      - uses:", 1)[0]
+        pinned = MODULE.RECOVERY_COMMIT
+        for input_tag, draft, sha, accepted in (
+            ("v0.2.13", "true", pinned, True),
+            ("v0.2.13", "false", pinned, False),
+            ("v0.2.13", "true", "", False),
+            ("v0.2.13", "true", "a" * 40, False),
+            ("v0.2.12", "true", pinned, False),
+            ("release-branch", "true", pinned, False),
+            ("v0.2.13-rc.1", "true", pinned, False),
+        ):
+            with self.subTest(tag=input_tag, draft=draft, sha=sha), tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                gh = tmp / "gh"
+                gh.write_text(
+                    '#!/bin/bash\n'
+                    'case "$1" in\n'
+                    '  release) printf "%s\\n" "$DRAFT" ;;\n'
+                    '  api) [[ "$2" == "repos/ewhauser/shuck/commits/refs/tags/v0.2.13" ]] || exit 2; '
+                    'printf "%s\\n" "$TAG_SHA" ;;\n'
+                    '  *) exit 2 ;;\n'
+                    'esac\n'
+                )
+                gh.chmod(0o755)
+                out = tmp / "out"
+                result = subprocess.run(
+                    [shutil.which("bash"), "-e", "-o", "pipefail", "-c", textwrap.dedent(script)],
+                    env={
+                        **os.environ,
+                        "PATH": f"{tmp}:{os.environ['PATH']}",
+                        "GITHUB_EVENT_NAME": "workflow_dispatch",
+                        "GITHUB_REF_NAME": "main",
+                        "GITHUB_SHA": "b" * 40,
+                        "GITHUB_OUTPUT": str(out),
+                        "INPUT_TAG": input_tag,
+                        "REPOSITORY": "ewhauser/shuck",
+                        "DRAFT": draft,
+                        "TAG_SHA": sha,
+                    },
+                    capture_output=True,
+                    text=True,
+                )
+                if accepted:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(out.read_text(), f"tag=v0.2.13\ncommit={pinned}\n")
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(out.exists())
 
     def test_cargo_dist_version_must_match_verified_installer(self) -> None:
         cargo_toml = CARGO_TOML.read_text().replace(

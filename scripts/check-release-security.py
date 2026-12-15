@@ -27,6 +27,13 @@ DIST_INSTALLER_SHA256 = (
     "e79d87e418b9d2cbe992d014985457c28a5a7c553add3da4ed1047e161c928f4"
 )
 
+# Windows runners need not have unzip in Git Bash. Pin the native archive and
+# extract it with PowerShell instead of running the POSIX installer there.
+RECOVERY_TAG = "v0.2.13"
+RECOVERY_COMMIT = "dcfb6bf1329b2688e927849f8607319c01bf0fca"
+
+WINDOWS_DIST_SHA256 = "a14e17557b269b101405e0cc6b647581d56313c954a51c7fddd423bba21e17b2"
+
 # Jobs the hardening below depends on. A regenerated workflow that drops or renames
 # one of them must fail the check rather than silently skip it.
 REQUIRED_JOBS = ("plan", "host", "publish-homebrew-formula")
@@ -305,12 +312,23 @@ def check(content, cargo_toml=None):
             issues.append(
                 f"Install dist step at line {start + 1} does not verify the pinned installer checksum"
             )
+    start, end = get_job_section(lines, "build-local-artifacts")
+    if start is not None:
+        section = lines[start:end]
+        windows = windows_dist_install_lines()
+        if not any(section[i : i + len(windows)] == windows for i in range(len(section))):
+            issues.append("Windows build is missing the pinned native dist install step")
+        bash_steps = list(install_dist_steps(section))
+        if len(bash_steps) != 1 or "        if: runner.os != 'Windows'" not in section[
+            bash_steps[0][0] : bash_steps[0][1]
+        ]:
+            issues.append("POSIX dist installer must not run on Windows")
     if cargo_toml is not None:
         match = re.search(r'^cargo-dist-version\s*=\s*"([^"]+)"', cargo_toml, re.MULTILINE)
         if match and f"v{match.group(1)}" != DIST_VERSION:
             issues.append(
                 f"Cargo.toml pins cargo-dist {match.group(1)} but the verified installer is "
-                f"{DIST_VERSION}; update DIST_VERSION and DIST_INSTALLER_SHA256"
+                f"{DIST_VERSION}; update DIST_VERSION and the pinned installer/archive checksums"
             )
 
     return issues
@@ -342,6 +360,154 @@ def verified_dist_install_lines(step_indent):
         f"{body}fi",
         f'{body}sh "$installer"',
     ]
+
+
+def windows_dist_install_lines():
+    """Return the native Windows bootstrap, independent of Git Bash."""
+    return [
+        "      - name: Install dist on Windows",
+        "        if: runner.os == 'Windows'",
+        "        shell: pwsh",
+        "        env:",
+        f"          DIST_VERSION: {DIST_VERSION}",
+        f"          WINDOWS_DIST_SHA256: {WINDOWS_DIST_SHA256}",
+        "        run: |",
+        "          $ErrorActionPreference = 'Stop'",
+        "          $dir = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())",
+        "          New-Item -ItemType Directory -Path $dir | Out-Null",
+        "          $zip = Join-Path $dir 'cargo-dist.zip'",
+        '          $url = "https://github.com/axodotdev/cargo-dist/releases/download/$env:DIST_VERSION/cargo-dist-x86_64-pc-windows-msvc.zip"',
+        "          Invoke-WebRequest -Uri $url -OutFile $zip",
+        "          if ($env:WINDOWS_DIST_SHA256 -notmatch '^[0-9a-f]{64}$' -or",
+        "              (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $env:WINDOWS_DIST_SHA256) {",
+        "            throw 'cargo-dist Windows archive checksum verification failed'",
+        "          }",
+        "          $bin = Join-Path $dir 'bin'",
+        "          Expand-Archive -LiteralPath $zip -DestinationPath $bin",
+        "          $version = & (Join-Path $bin 'dist.exe') --version",
+        "          if ($LASTEXITCODE -ne 0 -or $version -ne ('cargo-dist ' + $env:DIST_VERSION.Substring(1))) {",
+        '            throw "Unexpected cargo-dist version: $version"',
+
+        "          }",
+        "          Add-Content -LiteralPath $env:GITHUB_PATH -Value $bin -Encoding utf8",
+    ]
+
+
+def add_windows_bootstrap(lines):
+    start, end = get_job_section(lines, "build-local-artifacts")
+    if start is None:
+        return
+    section = lines[start:end]
+    for first, last in install_dist_steps(section):
+        if "        if: runner.os != 'Windows'" not in section[first:last]:
+            lines.insert(start + first + 1, "        if: runner.os != 'Windows'")
+            last += 1
+        while last > first and is_blank_or_comment(lines[start + last - 1]):
+            last -= 1
+        if "      - name: Install dist on Windows" not in section:
+            lines[start + last : start + last] = windows_dist_install_lines()
+        break
+
+
+def apply_recovery(content):
+    """Restore existing-tag draft recovery after dist regenerates the workflow."""
+    if "  workflow_dispatch:\n" in content or "\n  build-local-artifacts:\n" not in content:
+        return content
+
+    def replace_once(old, new):
+        nonlocal content
+        if content.count(old) != 1:
+            raise ValueError(f"cannot restore release recovery: expected one {old!r}")
+        content = content.replace(old, new, 1)
+
+    replace_once("\njobs:\n", """
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Recover the existing v0.2.13 GitHub release draft
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+""")
+    replace_once('    runs-on: "ubuntu-22.04"\n    permissions:', '''    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: "ubuntu-22.04"
+    permissions:''')
+    replace_once(
+        """      tag: ${{ !github.event.pull_request && github.ref_name || '' }}
+      tag-flag: ${{ !github.event.pull_request && format('--tag={0}', github.ref_name) || '' }}
+      publishing: ${{ !github.event.pull_request }}""",
+        """      tag: ${{ steps.source.outputs.tag }}
+      tag-flag: ${{ format('--tag={0}', steps.source.outputs.tag) }}
+      commit: ${{ steps.source.outputs.commit }}
+      publishing: ${{ steps.source.outcome == 'success' }}""",
+    )
+    checkout = """      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          submodules: recursive"""
+    if content.count(checkout) != 5:
+        raise ValueError("unexpected source checkout layout in release workflow")
+    source = r"""      - name: Resolve release source
+        id: source
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          commit="$GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag="$INPUT_TAG"
+            if [[ "$tag" != "@RECOVERY_TAG@" ]]; then
+              echo "Recovery is only enabled for @RECOVERY_TAG@." >&2
+              exit 1
+            fi
+            if [[ "$(gh release view "$tag" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" != "true" ]]; then
+              echo "No draft release for $tag." >&2
+              exit 1
+            fi
+            commit="$(gh api "repos/$REPOSITORY/commits/refs/tags/$tag" --jq .sha)"
+            if [[ "$commit" != "@RECOVERY_COMMIT@" ]]; then
+              echo "Recovery tag does not point to its approved source commit." >&2
+              exit 1
+            fi
+          fi
+          printf 'tag=%s\ncommit=%s\n' "$tag" "$commit" >> "$GITHUB_OUTPUT"
+          printf 'Building %s from %s\n' "$tag" "$commit"
+"""
+    checkouts = content.split(checkout)
+    # Plan, platform, global, host and announce each use the same source commit.
+    source = source.replace("@RECOVERY_TAG@", RECOVERY_TAG).replace("@RECOVERY_COMMIT@", RECOVERY_COMMIT)
+    # Resolve and compare the live tag above, but do not feed user-supplied
+    # refs or API outputs to a checkout on the privileged default branch.
+    ref = "${{ github.event_name == 'workflow_dispatch' && '" + RECOVERY_COMMIT + "' || github.sha }}"
+    for i in range(5):
+        checkouts[i] += (source if i == 0 else "") + checkout + "\n          ref: " + ref
+    content = "".join(checkouts)
+
+    replace_once(f"          DIST_PLAN_ARGS: {PLAN_EXPRESSION}", "          RELEASE_TAG: ${{ steps.source.outputs.tag }}")
+    replace_once(
+        "          dist ${DIST_PLAN_ARGS} --output-format=json > plan-dist-manifest.json",
+        '          dist host --steps=create --tag="$RELEASE_TAG" --output-format=json > plan-dist-manifest.json',
+    )
+    replace_once('          RELEASE_COMMIT: "${{ github.sha }}"', '          RELEASE_COMMIT: ${{ needs.plan.outputs.commit }}')
+    replace_once(
+        '          if gh release view "${NEEDS_PLAN_OUTPUTS_TAG}" >/dev/null 2>&1; then',
+        '''          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            # Refuse to publish if someone moved the tag or published the draft
+            # while the artifacts were building.
+            live_commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$NEEDS_PLAN_OUTPUTS_TAG" --jq .sha)"
+            [[ "$live_commit" == "$RELEASE_COMMIT" ]] || exit 1
+            [[ "$(gh release view "$NEEDS_PLAN_OUTPUTS_TAG" --json isDraft --jq .isDraft)" == "true" ]] || exit 1
+          fi
+          if gh release view "${NEEDS_PLAN_OUTPUTS_TAG}" >/dev/null 2>&1; then''',
+    )
+    return content
 
 
 def fix(content):
@@ -584,7 +750,8 @@ def fix(content):
                     lines[end:end] = [f"{key}with:", f"{key}  persist-credentials: false"]
         i += 1
 
-    return "\n".join(lines) + "\n"
+    add_windows_bootstrap(lines)
+    return apply_recovery("\n".join(lines) + "\n")
 
 
 def main():

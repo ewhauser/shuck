@@ -442,3 +442,14 @@ make bench-macro              # Hyperfine comparison vs ShellCheck (requires Nix
 ## License
 
 By contributing, you agree that your contributions will be licensed under the [MIT License](LICENSE).
+
+### Recovering the v0.2.13 GitHub release
+
+After the Windows workflow fix is on `main`, rebuild the existing draft with:
+
+```bash
+gh workflow run release.yml --ref main -f tag=v0.2.13
+```
+
+This one-time recovery is pinned to the original v0.2.13 commit. It refuses to
+run if the tag moved or the release is no longer a draft. Keep the tag unchanged.
