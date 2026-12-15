@@ -1087,10 +1087,22 @@ impl shuck_semantic::SourcePathResolver for CompatSourceResolver {
         }
         // ShellCheck resolves relative `source` operands and directive paths
         // against the directory it was invoked from, so scripts that name
-        // helpers from the repository root resolve when run from there.
-        let cwd_candidate = self.cwd.join(candidate);
-        if cwd_candidate.is_file() && !resolved.contains(&cwd_candidate) {
-            resolved.push(cwd_candidate);
+        // helpers from the repository root resolve when run from there. This
+        // is only a fallback: when the path already resolves next to the
+        // annotating file or under a search root, adding the same file again
+        // under a different spelling would split its diagnostics. The
+        // candidate stays relative (the process cwd is `self.cwd`) so it is
+        // reported the way the user wrote it rather than as a canonical path.
+        let resolves_beside_file = source_path
+            .parent()
+            .is_some_and(|base_dir| base_dir.join(candidate).is_file());
+        let candidate_path = Path::new(candidate);
+        if resolved.is_empty()
+            && !resolves_beside_file
+            && candidate_path.is_relative()
+            && self.cwd.join(candidate_path).is_file()
+        {
+            resolved.push(candidate_path.to_path_buf());
         }
         resolved
     }
