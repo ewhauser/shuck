@@ -1040,3 +1040,13 @@ fn test_parse_unmatched_left_brace_in_regex_keeps_following_command() {
     assert_eq!(script.body.len(), 1);
     assert_eq!(expect_binary(&script.body[0]).op, BinaryOp::And);
 }
+
+#[test]
+fn test_parse_brace_literal_with_blanks_stays_one_word_inside_brace_group() {
+    // `{443, 8443}` is not a brace expansion, but its `}` must not close the
+    // surrounding brace group either.
+    let input = "f() {\n  nft add rule x udp dport {443, 8443} return\n}\n";
+    let script = Parser::new(input).parse().unwrap().file;
+    assert_eq!(script.body.len(), 1);
+    expect_function(&script.body[0]);
+}
