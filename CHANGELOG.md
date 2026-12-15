@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.13](https://github.com/ewhauser/shuck/compare/v0.2.12...v0.2.13) (2026-12-15)
+
+
+### Bug Fixes
+
+* **check:** resolve sourced files across input directories and ShellCheck directive roots ([#1420](https://github.com/ewhauser/shuck/issues/1420)) ([c401924](https://github.com/ewhauser/shuck/commit/c4019242d6e02451246f3fbd6c0c7b9650857e24)), closes [#1407](https://github.com/ewhauser/shuck/issues/1407)
+* **compat:** resolve source paths relative to the invocation directory ([#1421](https://github.com/ewhauser/shuck/issues/1421)) ([fb34261](https://github.com/ewhauser/shuck/commit/fb3426124f1bbfd73709238fd9eb135fda7906b1))
+* keep quoted text intact in process substitutions and replacement patterns ([#1416](https://github.com/ewhauser/shuck/issues/1416)) ([5fbae80](https://github.com/ewhauser/shuck/commit/5fbae805b47ac4189618c2fa27a65f5c5c78567f))
+* **parser:** parse `[` in regex bracket expressions and unmatched `{` words ([#1418](https://github.com/ewhauser/shuck/issues/1418)) ([84df98a](https://github.com/ewhauser/shuck/commit/84df98a975f49eee58d6c18400a385732d98f87b))
+* **parser:** respect quotes in substitution patterns ([#1412](https://github.com/ewhauser/shuck/issues/1412)) ([76611df](https://github.com/ewhauser/shuck/commit/76611dfe38f875a2d1393cd244a36df278c12776))
+* **server:** send fallback tracing to stderr ([#1404](https://github.com/ewhauser/shuck/issues/1404)) ([1c7e546](https://github.com/ewhauser/shuck/commit/1c7e5461781d118b98fbab5092f1ce1c75a3f697))
+
 ## [0.2.12](https://github.com/ewhauser/shuck/compare/v0.2.11...v0.2.12) (2026-11-29)
 
 
