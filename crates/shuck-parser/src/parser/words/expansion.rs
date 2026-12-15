@@ -128,83 +128,160 @@ impl<'a> Parser<'a> {
         source_backed: bool,
     ) -> SourceText {
         let start = *cursor;
-        let mut source_chunk_start = start;
-        let mut pattern = (!source_backed).then(String::new);
-        let mut nested_parameter_depth = 0usize;
-        let mut quote = None;
-        let mut double_quote_depth = 0usize;
 
-        while let Some(&ch) = chars.peek() {
-            if quote.is_none() && nested_parameter_depth == 0 && matches!(ch, '/' | '}') {
-                break;
-            }
+        if source_backed {
+            let mut end = *cursor;
+            let mut has_escaped_slash = false;
+            let mut nested_parameter_depth = 0usize;
+            let mut escaped = false;
 
-            let escape_marker = self.is_escape_marker_at(ch, *cursor, source_backed);
-            if escape_marker || (ch == '\\' && quote != Some('\'')) {
-                let escape_start = *cursor;
-                Self::next_word_char_unwrap(chars, cursor);
-                if let Some(literal) = Self::next_word_char(chars, cursor) {
-                    let unescape_slash = literal == '/' && quote.is_none();
-                    if source_backed && unescape_slash {
-                        // Allocate only for an escape that needs to be removed.
-                        let text = pattern.get_or_insert_with(String::new);
-                        text.push_str(
-                            Span::from_positions(source_chunk_start, escape_start)
-                                .slice(self.input),
-                        );
-                        text.push('/');
-                        source_chunk_start = *cursor;
-                    } else if !source_backed && let Some(text) = pattern.as_mut() {
-                        if !unescape_slash && !escape_marker {
-                            text.push(ch);
+            while let Some(&ch) = chars.peek() {
+                if !escaped && nested_parameter_depth == 0 && (ch == '/' || ch == '}') {
+                    end = *cursor;
+                    break;
+                }
+
+                if self.is_escape_marker_at(ch, *cursor, true) {
+                    Self::next_word_char_unwrap(chars, cursor);
+                    if let Some(&literal) = chars.peek() {
+                        if literal == '/' {
+                            has_escaped_slash = true;
                         }
-                        text.push(literal);
+                        Self::next_word_char_unwrap(chars, cursor);
                     }
-                } else if !escape_marker
-                    && !source_backed
-                    && let Some(text) = pattern.as_mut()
-                {
-                    text.push(ch);
+                    end = *cursor;
+                    continue;
                 }
-                continue;
-            }
 
-            match ch {
-                '\'' | '"' if quote == Some(ch) => quote = None,
-                '\'' | '"' if quote.is_none() => {
-                    quote = Some(ch);
-                    double_quote_depth = nested_parameter_depth;
+                if escaped {
+                    if ch == '/' {
+                        has_escaped_slash = true;
+                    }
+                    Self::next_word_char_unwrap(chars, cursor);
+                    escaped = false;
+                    end = *cursor;
+                    continue;
                 }
-                '$' if quote != Some('\'') => {
+
+                if ch == '\\' {
+                    Self::next_word_char_unwrap(chars, cursor);
+                    escaped = true;
+                    end = *cursor;
+                    continue;
+                }
+
+                if let Some(quote) = replacement_pattern_quote_at(chars) {
+                    for _ in 0..quote.len {
+                        Self::next_word_char_unwrap(chars, cursor);
+                    }
+                    end = *cursor;
+                    continue;
+                }
+
+                if ch == '$' {
                     let mut lookahead = chars.clone();
                     lookahead.next();
                     if lookahead.peek() == Some(&'{') {
+                        Self::next_word_char_unwrap(chars, cursor);
+                        Self::next_word_char_unwrap(chars, cursor);
                         nested_parameter_depth += 1;
+                        end = *cursor;
+                        continue;
                     }
                 }
-                '}' if quote != Some('\'')
-                    && nested_parameter_depth > 0
-                    && (quote.is_none() || nested_parameter_depth > double_quote_depth) =>
-                {
+
+                if ch == '}' && nested_parameter_depth > 0 {
+                    Self::next_word_char_unwrap(chars, cursor);
                     nested_parameter_depth -= 1;
+                    end = *cursor;
+                    continue;
                 }
-                _ => {}
+
+                Self::next_word_char_unwrap(chars, cursor);
+                end = *cursor;
             }
 
-            Self::next_word_char_unwrap(chars, cursor);
-            if !source_backed && let Some(text) = pattern.as_mut() {
-                text.push(ch);
+            let span = Span::from_positions(start, end);
+            if has_escaped_slash {
+                SourceText::cooked(span, span.slice(self.input).replace("\\/", "/"))
+            } else {
+                SourceText::source(span)
             }
-        }
-
-        let span = Span::from_positions(start, *cursor);
-        match pattern {
-            Some(mut text) if source_backed => {
-                text.push_str(Span::from_positions(source_chunk_start, *cursor).slice(self.input));
-                SourceText::cooked(span, text)
+        } else {
+            let mut pattern = String::new();
+            let mut end = *cursor;
+            let mut nested_parameter_depth = 0usize;
+            let mut escaped = false;
+            while let Some(&ch) = chars.peek() {
+                if !escaped && nested_parameter_depth == 0 && (ch == '/' || ch == '}') {
+                    end = *cursor;
+                    break;
+                }
+                if ch == '\x00' {
+                    Self::next_word_char_unwrap(chars, cursor);
+                    if chars.peek().is_some() {
+                        pattern.push(Self::next_word_char_unwrap(chars, cursor));
+                    }
+                    end = *cursor;
+                    continue;
+                }
+                if escaped {
+                    let consumed = Self::next_word_char_unwrap(chars, cursor);
+                    if consumed == '/' {
+                        pattern.push('/');
+                    } else {
+                        pattern.push('\\');
+                        pattern.push(consumed);
+                    }
+                    escaped = false;
+                    end = *cursor;
+                    continue;
+                }
+                if ch == '\\' {
+                    Self::next_word_char_unwrap(chars, cursor);
+                    escaped = true;
+                    end = *cursor;
+                    continue;
+                }
+                if let Some(quote) = replacement_pattern_quote_at(chars) {
+                    let mut remaining = quote.len;
+                    while remaining > 0 {
+                        let consumed = Self::next_word_char_unwrap(chars, cursor);
+                        remaining -= 1;
+                        if consumed == '\x00' && remaining > 0 {
+                            pattern.push(Self::next_word_char_unwrap(chars, cursor));
+                            remaining -= 1;
+                        } else {
+                            pattern.push(consumed);
+                        }
+                    }
+                    end = *cursor;
+                    continue;
+                }
+                if ch == '$' {
+                    let mut lookahead = chars.clone();
+                    lookahead.next();
+                    if lookahead.peek() == Some(&'{') {
+                        pattern.push(Self::next_word_char_unwrap(chars, cursor));
+                        pattern.push(Self::next_word_char_unwrap(chars, cursor));
+                        nested_parameter_depth += 1;
+                        end = *cursor;
+                        continue;
+                    }
+                }
+                if ch == '}' && nested_parameter_depth > 0 {
+                    pattern.push(Self::next_word_char_unwrap(chars, cursor));
+                    nested_parameter_depth -= 1;
+                    end = *cursor;
+                    continue;
+                }
+                pattern.push(Self::next_word_char_unwrap(chars, cursor));
+                end = *cursor;
             }
-            Some(text) => self.source_text(text, start, *cursor),
-            None => SourceText::source(span),
+            if escaped {
+                pattern.push('\\');
+            }
+            self.source_text(pattern, start, end)
         }
     }
 
@@ -1055,4 +1132,54 @@ fn substitution_matches_at(haystack: &str, offset: usize, inner_text: &str) -> b
     bytes.starts_with(b"$(")
         && bytes[2..].starts_with(inner_text.as_bytes())
         && bytes.get(2 + inner_text.len()) == Some(&b')')
+}
+
+/// A quoted run that starts at the front of a replacement pattern.
+struct ReplacementPatternQuote {
+    /// Number of characters from the opening quote through the closing one.
+    len: usize,
+}
+
+/// Recognizes a quoted run (`'...'`, `$'...'`, or `"..."`) at the front of
+/// `chars` that closes before the operand ends.
+///
+/// A `/` or `}` inside such a run is quoted text, so it must not end the
+/// pattern of `${name/pattern/replacement}`. An opening quote that never
+/// closes is left for the caller to treat as a plain character.
+fn replacement_pattern_quote_at(
+    chars: &std::iter::Peekable<std::str::Chars<'_>>,
+) -> Option<ReplacementPatternQuote> {
+    let mut lookahead = chars.clone();
+    let mut len = 0usize;
+    let mut opener = lookahead.next()?;
+    len += 1;
+    let ansi_c = opener == '$';
+    if ansi_c {
+        opener = lookahead.next()?;
+        len += 1;
+        if opener != '\'' {
+            return None;
+        }
+    } else if opener != '\'' && opener != '"' {
+        return None;
+    }
+
+    let backslash_escapes = ansi_c || opener == '"';
+    while let Some(ch) = lookahead.next() {
+        len += 1;
+        match ch {
+            // An escape marker keeps the next character literal.
+            '\x00' => {
+                lookahead.next()?;
+                len += 1;
+            }
+            '\\' if backslash_escapes => {
+                lookahead.next()?;
+                len += 1;
+            }
+            _ if ch == opener => return Some(ReplacementPatternQuote { len }),
+            _ => {}
+        }
+    }
+    None
 }
