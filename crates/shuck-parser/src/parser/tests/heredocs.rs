@@ -233,6 +233,48 @@ fn test_heredoc_target_preserves_body_span() {
 }
 
 #[test]
+fn test_heredoc_continuation_in_delimiter_word() {
+    for (delimiter, cooked, quoted) in [
+        ("EN\\\nD", "END", false),
+        ("E\\\nN\\\nD", "END", false),
+        ("E\"\\\nN\"D", "END", true),
+        ("\\EN\\\nD", "END", true),
+        ("EN\\\n\\$D", "EN$D", true),
+    ] {
+        let input = format!("cat <<{delimiter}\nvalue $((2+3))\n{cooked}\nprintf 'done\\n'\n");
+        let script = Parser::with_dialect(&input, ShellDialect::Bash)
+            .parse()
+            .unwrap()
+            .file;
+
+        let heredoc = redirect_heredoc(&script.body[0].redirects[0]);
+        assert_eq!(heredoc.delimiter.cooked, cooked, "{delimiter:?}");
+        assert_eq!(heredoc.delimiter.span.slice(&input), delimiter);
+        assert_eq!(heredoc.delimiter.quoted, quoted, "{delimiter:?}");
+        assert_eq!(heredoc.delimiter.expands_body, !quoted);
+        assert_eq!(heredoc.body.span.slice(&input), "value $((2+3))\n");
+        assert_eq!(heredoc_body_is_literal(&heredoc.body), quoted);
+        assert_eq!(script.body.len(), 2);
+        assert_eq!(expect_simple(&script.body[1]).name.render(&input), "printf");
+    }
+}
+
+#[test]
+fn test_heredoc_continued_delimiter_in_command_substitution() {
+    let input =
+        "message=$(cat <<-EN\\\nD\n\tvalue $((2+3))\n\tEND\n)\nprintf '%s\\n' \"$message\"\n";
+    let output = Parser::with_dialect(input, ShellDialect::Bash)
+        .parse()
+        .unwrap();
+
+    assert_eq!(output.file.body.len(), 2);
+    assert_eq!(
+        expect_simple(&output.file.body[1]).name.render(input),
+        "printf"
+    );
+}
+
+#[test]
 fn test_heredoc_delimiter_metadata_tracks_flags_and_spans() {
     let input = "cat <<EOF\nhello\nEOF\ncat <<'EOF'\nhello\nEOF\n";
     let script = Parser::new(input).parse().unwrap().file;
