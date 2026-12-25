@@ -12,9 +12,13 @@ impl<'a, 'idx, 'observer> SemanticModelBuilder<'a, 'idx, 'observer> {
         let name_span = normalized.body_word_span().unwrap_or(command_span);
         match name.as_str() {
             "read" => {
-                let read_assigns_array = read_assigns_array(args, self.source);
+                let dialect = self.shell_profile.dialect;
+                let options = parse_read_options(args, self.source, dialect);
+                let read_assigns_array = options.assigns_array;
                 for (target_index, (argument, span)) in
-                    iter_read_targets(args, self.source).into_iter().enumerate()
+                    iter_read_targets(args, self.source, dialect, options)
+                        .into_iter()
+                        .enumerate()
                 {
                     let target_attributes = if read_assigns_array && target_index == 0 {
                         BindingAttributes::ARRAY
