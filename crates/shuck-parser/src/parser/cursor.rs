@@ -105,7 +105,7 @@ impl<'a> Parser<'a> {
 
     pub(super) fn compile_alias_definition(&self, value: &str) -> AliasDefinition {
         let source = Arc::<str>::from(value.to_string());
-        let mut lexer = Lexer::with_max_subst_depth(source.as_ref(), self.max_depth);
+        let mut lexer = Lexer::for_alias(source.as_ref(), self.max_depth, self.dialect);
         let mut tokens = Vec::new();
 
         while let Some(token) = lexer.next_lexed_token_with_comments() {

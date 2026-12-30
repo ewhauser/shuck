@@ -1070,3 +1070,34 @@ fn command_substitution_joins_only_unquoted_heredoc_lines() {
         );
     }
 }
+
+#[test]
+fn split_heredoc_markers_must_match_exactly_in_bash_only() {
+    for (dialect, body) in [
+        (ShellDialect::Bash, "EO\\\nF \necho inside\n"),
+        (ShellDialect::Bash, "EO\\\nF\t\necho inside\n"),
+        (ShellDialect::Posix, "EO\\\nF\necho inside\n"),
+        (ShellDialect::Zsh, "EO\\\nF\necho inside\n"),
+        (ShellDialect::Mksh, "EO\\\nF\necho inside\n"),
+    ] {
+        let source = format!("cat <<EOF\n{body}EOF\necho after\n");
+        let file = Parser::with_dialect(&source, dialect).parse().unwrap().file;
+        assert_eq!(file.body.len(), 2, "{dialect:?} {source:?}");
+        let doc = redirect_heredoc(&file.body[0].redirects[0]);
+        assert_eq!(doc.body.span.slice(&source), body);
+        assert_eq!(file.body[1].span.slice(&source), "echo after\n");
+
+        // A literal ')' in the body must not close the substitution.
+        let nested = format!("echo $(cat <<EOF\n{body})\nEOF\n)\necho after\n");
+        let file = Parser::with_dialect(&nested, dialect).parse().unwrap().file;
+        assert_eq!(file.body.len(), 2, "{dialect:?} {nested:?}");
+        assert_eq!(file.body[1].span.slice(&nested), "echo after\n");
+        let arg = &expect_simple(&file.body[0]).args[0];
+        let WordPart::CommandSubstitution { body: inner, .. } = &arg.parts[0].kind else {
+            panic!("expected command substitution");
+        };
+        assert_eq!(inner.len(), 1);
+        let doc = redirect_heredoc(&inner[0].redirects[0]);
+        assert_eq!(doc.body.span.slice(&nested), format!("{body})\n"));
+    }
+}

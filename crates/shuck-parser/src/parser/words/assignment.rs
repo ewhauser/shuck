@@ -29,7 +29,7 @@ impl<'a> Parser<'a> {
                 let next_offset = ch_start.offset() + ch.len_utf8();
                 if self.input[next_offset..].starts_with("((")
                     && let Some(consumed) =
-                        Self::scan_array_arithmetic_expansion_len(&self.input[next_offset + 2..])
+                        self.scan_array_arithmetic_expansion_len(&self.input[next_offset + 2..])
                 {
                     let end = next_offset + 2 + consumed;
                     cursor = ch_start.advanced_by(&self.input[ch_start.offset()..end]);
@@ -38,7 +38,7 @@ impl<'a> Parser<'a> {
 
                 if self.input[next_offset..].starts_with('{')
                     && let Some(consumed) =
-                        Self::scan_array_parameter_expansion_len(&self.input[next_offset + 1..])
+                        self.scan_array_parameter_expansion_len(&self.input[next_offset + 1..])
                 {
                     let end = next_offset + 1 + consumed;
                     cursor = ch_start.advanced_by(&self.input[ch_start.offset()..end]);
@@ -46,7 +46,7 @@ impl<'a> Parser<'a> {
                 }
 
                 if let Some(end) =
-                    Self::scan_raw_dollar_paren_substitution_end(self.input, ch_start.offset())
+                    self.scan_raw_dollar_paren_substitution_end(self.input, ch_start.offset())
                 {
                     cursor = ch_start.advanced_by(&self.input[ch_start.offset()..end]);
                     continue;
@@ -951,8 +951,11 @@ impl<'a> Parser<'a> {
                 // needed before token consumption so the nested parse receives
                 // the complete body, including unparenthesized case patterns.
                 let body_start = process_span.end.offset();
-                let consumed = lexer::scan_command_substitution_body_len(&self.input[body_start..])
-                    .ok_or_else(|| self.error("unexpected end of input in process substitution"))?;
+                let consumed = lexer::scan_command_substitution_body_len(
+                    self.dialect,
+                    &self.input[body_start..],
+                )
+                .ok_or_else(|| self.error("unexpected end of input in process substitution"))?;
                 let close_offset = body_start + consumed - 1;
                 self.advance();
                 while self.current_token_kind.is_some()

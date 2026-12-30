@@ -650,7 +650,7 @@ fn test_assignment_replacement_expansion_span_keeps_escaped_backslashes() {
 fn test_quoted_assignment_replacement_expansion_span_keeps_escaped_quotes() {
     let input = r#"query="${query//\"/\\\"}""#;
     assert_eq!(
-        Parser::scan_array_parameter_expansion_len(r#"query//\"/\\\"}""#),
+        Parser::new(input).scan_array_parameter_expansion_len(r#"query//\"/\\\"}""#),
         Some(r#"query//\"/\\\"}"#.len())
     );
     let script = Parser::new(input).parse().unwrap().file;

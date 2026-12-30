@@ -194,6 +194,7 @@ impl<'a> Parser<'a> {
                         if chars.peek() == Some(&'(')
                             && !remaining['('.len_utf8()..].starts_with('(')
                             && let Some(consumed) = lexer::scan_command_substitution_body_len(
+                                self.dialect,
                                 &remaining['('.len_utf8()..],
                             )
                         {
@@ -209,9 +210,8 @@ impl<'a> Parser<'a> {
                         }
 
                         if chars.peek() == Some(&'{')
-                            && let Some(consumed) = Self::scan_array_parameter_expansion_len(
-                                &remaining['{'.len_utf8()..],
-                            )
+                            && let Some(consumed) = self
+                                .scan_array_parameter_expansion_len(&remaining['{'.len_utf8()..])
                         {
                             if let Some(content) = content.as_mut() {
                                 content.push('$');
@@ -442,7 +442,10 @@ impl<'a> Parser<'a> {
                 let inner_start = cursor;
                 let body = if source_backed {
                     let remaining_word_text = chars.clone().collect::<String>();
-                    let consumed = lexer::scan_command_substitution_body_len(&remaining_word_text);
+                    let consumed = lexer::scan_command_substitution_body_len(
+                        self.dialect,
+                        &remaining_word_text,
+                    );
                     let inner_end = if let Some(consumed) = consumed {
                         let consumed_text = &remaining_word_text[..consumed];
                         for _ in consumed_text.chars() {
@@ -724,9 +727,10 @@ impl<'a> Parser<'a> {
                     };
                     let body = if source_backed {
                         let remaining_word_text = chars.clone().collect::<String>();
-                        if let Some(consumed) =
-                            lexer::scan_command_substitution_body_len(&remaining_word_text)
-                        {
+                        if let Some(consumed) = lexer::scan_command_substitution_body_len(
+                            self.dialect,
+                            &remaining_word_text,
+                        ) {
                             let consumed_text = &remaining_word_text[..consumed];
                             for _ in consumed_text.chars() {
                                 Self::next_word_char_unwrap(&mut chars, &mut cursor);

@@ -734,6 +734,7 @@ impl<'a> PositionMap<'a> {
 /// constructors when dialect or zsh option state matters.
 #[derive(Clone)]
 pub struct Lexer<'a> {
+    heredoc_dialect: ShellDialect,
     input: &'a str,
     /// Current byte offset in the input/reinjected stream.
     offset: usize,

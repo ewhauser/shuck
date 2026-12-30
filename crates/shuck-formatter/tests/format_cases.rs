@@ -3140,3 +3140,17 @@ fn continued_heredoc_lines_do_not_add_closing_markers() {
         assert_default_idempotent(source, "a.bash");
     }
 }
+
+#[test]
+fn split_heredoc_body_lines_stay_inside_the_document() {
+    for (shell, suffix) in [("bash", " "), ("bash", "\t"), ("dash", ""), ("zsh", "")] {
+        let source =
+            format!("#!/bin/{shell}\ncat <<EOF\nEO\\\nF{suffix}\necho inside\nEOF\necho after\n");
+        let path = Some(Path::new("fixture.sh"));
+        assert_eq!(
+            format_to_string(&source, path, &ShellFormatOptions::default()),
+            source
+        );
+        assert_default_idempotent(&source, "fixture.sh");
+    }
+}

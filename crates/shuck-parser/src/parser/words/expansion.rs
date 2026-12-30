@@ -963,7 +963,7 @@ impl<'a> Parser<'a> {
                 && c == '$'
                 && !in_single
                 && let Some(end) =
-                    Self::scan_raw_dollar_paren_substitution_end(self.input, cursor.offset())
+                    self.scan_raw_dollar_paren_substitution_end(self.input, cursor.offset())
             {
                 while cursor.offset() < end && chars.peek().is_some() {
                     let ch = Self::next_word_char_unwrap(chars, cursor);

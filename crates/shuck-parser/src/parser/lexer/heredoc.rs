@@ -169,7 +169,7 @@ impl<'a> Lexer<'a> {
         // position before we measure the body span.
         self.sync_offset_to_cursor();
         let content_start = self.current_position();
-        let mut matcher = HeredocMatcher::new(delimiter, strip_tabs, quoted);
+        let mut matcher = HeredocMatcher::new(self.heredoc_dialect, delimiter, strip_tabs, quoted);
         let mut raw_start = 0;
         let mut current_line_start = content_start;
         let content_end;
@@ -286,22 +286,27 @@ impl<'a> Lexer<'a> {
 pub(super) struct HeredocMatcher<'a> {
     delimiter: &'a str,
     strip_tabs: bool,
-    quoted: bool,
+    join_lines: bool,
     joined: Option<String>,
 }
 
 impl<'a> HeredocMatcher<'a> {
-    pub(super) fn new(delimiter: &'a str, strip_tabs: bool, quoted: bool) -> Self {
+    pub(super) fn new(
+        dialect: ShellDialect,
+        delimiter: &'a str,
+        strip_tabs: bool,
+        quoted: bool,
+    ) -> Self {
         Self {
             delimiter,
             strip_tabs,
-            quoted,
+            join_lines: dialect == ShellDialect::Bash && !quoted,
             joined: None,
         }
     }
 
     pub(super) fn matches(&mut self, line: &str, newline: bool) -> bool {
-        if !self.quoted
+        if self.join_lines
             && newline
             && line.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
         {
@@ -310,33 +315,23 @@ impl<'a> HeredocMatcher<'a> {
                 .push_str(&line[..line.len() - 1]);
             return false;
         }
-        let mut joined = self.joined.take();
-        let line = if let Some(prefix) = &mut joined {
+        if let Some(mut prefix) = self.joined.take() {
             prefix.push_str(line);
-            prefix.as_str()
+            // Only physical markers get the existing trailing whitespace tolerance.
+            return self.strip_indent(&prefix) == self.delimiter;
+        }
+        self.strip_indent(line)
+            .strip_prefix(self.delimiter)
+            .is_some_and(|tail| tail.bytes().all(|b| matches!(b, b' ' | b'\t')))
+    }
+
+    fn strip_indent<'s>(&self, line: &'s str) -> &'s str {
+        if self.strip_tabs {
+            line.trim_start_matches('\t')
         } else {
             line
-        };
-        heredoc_line_matches_delimiter(line, self.delimiter, self.strip_tabs)
+        }
     }
-}
-
-fn heredoc_line_matches_delimiter(line: &str, delimiter: &str, strip_tabs: bool) -> bool {
-    let line = if strip_tabs {
-        line.trim_start_matches('\t')
-    } else {
-        line
-    };
-
-    if line == delimiter {
-        return true;
-    }
-
-    let Some(trailing) = line.strip_prefix(delimiter) else {
-        return false;
-    };
-
-    trailing.chars().all(|ch| matches!(ch, ' ' | '\t'))
 }
 
 fn heredoc_tail_hash_starts_comment(previous_tail_char: Option<char>) -> bool {
