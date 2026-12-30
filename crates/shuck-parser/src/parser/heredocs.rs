@@ -71,7 +71,9 @@ impl<'a> Parser<'a> {
             strip_tabs,
         };
 
-        let heredoc = self.lexer.read_heredoc(&delimiter_text, strip_tabs);
+        let heredoc = self
+            .lexer
+            .read_heredoc_with_quoting(&delimiter_text, strip_tabs, quoted);
         let content_span = heredoc.content_span;
         let raw_content = heredoc.content;
         let stripped_content = strip_tabs.then(|| Self::strip_heredoc_tabs(raw_content.clone()));

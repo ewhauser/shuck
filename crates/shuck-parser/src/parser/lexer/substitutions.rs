@@ -1,5 +1,10 @@
 use super::*;
 
+struct SubstitutionDelimiter {
+    cooked: String,
+    quoted: bool,
+}
+
 impl<'a> Lexer<'a> {
     pub(in crate::parser) fn read_arithmetic_expansion_into(
         &mut self,
@@ -292,10 +297,10 @@ impl<'a> Lexer<'a> {
         *word_started_at_command_start = false;
     }
 
-    pub(in crate::parser) fn read_command_subst_heredoc_delimiter_into(
+    fn read_command_subst_heredoc_delimiter_into(
         &mut self,
         content: &mut Option<String>,
-    ) -> Option<String> {
+    ) -> Option<SubstitutionDelimiter> {
         while let Some(ch) = self.peek_char() {
             if !matches!(ch, ' ' | '\t') {
                 break;
@@ -305,6 +310,7 @@ impl<'a> Lexer<'a> {
         }
 
         let mut cooked = String::new();
+        let mut quoted = false;
         let mut in_single = false;
         let mut in_double = false;
         let mut escaped = false;
@@ -325,6 +331,7 @@ impl<'a> Lexer<'a> {
                 continue;
             }
 
+            quoted |= matches!(ch, '\'' | '"' | '\\');
             match ch {
                 '\\' if !in_single => escaped = true,
                 '\'' if !in_double => in_single = !in_single,
@@ -333,7 +340,7 @@ impl<'a> Lexer<'a> {
             }
         }
 
-        saw_any.then_some(cooked)
+        saw_any.then_some(SubstitutionDelimiter { cooked, quoted })
     }
 
     pub(in crate::parser) fn read_command_subst_backtick_segment_into(
@@ -358,12 +365,13 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    pub(in crate::parser) fn read_command_subst_pending_heredoc_into(
+    fn read_command_subst_pending_heredoc_into(
         &mut self,
         content: &mut Option<String>,
-        delimiter: &str,
+        delimiter: &SubstitutionDelimiter,
         strip_tabs: bool,
     ) -> bool {
+        let mut matcher = HeredocMatcher::new(&delimiter.cooked, strip_tabs, delimiter.quoted);
         loop {
             let mut line = String::new();
             let mut saw_newline = false;
@@ -382,7 +390,7 @@ impl<'a> Lexer<'a> {
                 Self::push_capture_char(content, '\n');
             }
 
-            if heredoc_line_matches_delimiter(&line, delimiter, strip_tabs) || !saw_newline {
+            if matcher.matches(&line, saw_newline) || !saw_newline {
                 return true;
             }
         }
@@ -414,7 +422,7 @@ impl<'a> Lexer<'a> {
         }
 
         let mut depth = 1;
-        let mut pending_heredocs = SmallVec::<[(String, bool); 2]>::new();
+        let mut pending_heredocs = SmallVec::<[(SubstitutionDelimiter, bool); 2]>::new();
         let mut pending_case_headers = 0usize;
         let mut case_clause_depths = SmallVec::<[usize; 4]>::new();
         let mut current_word = String::with_capacity(16);
@@ -1385,7 +1393,10 @@ fn scan_command_subst_parameter_expansion_len_balanced(
     None
 }
 
-fn scan_command_subst_heredoc_delimiter(input: &str, mut index: usize) -> Option<(usize, String)> {
+fn scan_command_subst_heredoc_delimiter(
+    input: &str,
+    mut index: usize,
+) -> Option<(usize, SubstitutionDelimiter)> {
     while let Some((ch, next_index)) = next_char_boundary(input, index) {
         if !matches!(ch, ' ' | '\t') {
             break;
@@ -1395,6 +1406,7 @@ fn scan_command_subst_heredoc_delimiter(input: &str, mut index: usize) -> Option
 
     let start = index;
     let mut cooked = String::new();
+    let mut quoted = false;
     let mut in_single = false;
     let mut in_double = false;
     let mut escaped = false;
@@ -1411,6 +1423,7 @@ fn scan_command_subst_heredoc_delimiter(input: &str, mut index: usize) -> Option
             continue;
         }
 
+        quoted |= matches!(ch, '\'' | '"' | '\\');
         match ch {
             '\\' if !in_single => escaped = true,
             '\'' if !in_double => in_single = !in_single,
@@ -1419,15 +1432,16 @@ fn scan_command_subst_heredoc_delimiter(input: &str, mut index: usize) -> Option
         }
     }
 
-    (index > start).then_some((index, cooked))
+    (index > start).then_some((index, SubstitutionDelimiter { cooked, quoted }))
 }
 
 fn skip_command_subst_pending_heredoc(
     input: &str,
     mut index: usize,
-    delimiter: &str,
+    delimiter: &SubstitutionDelimiter,
     strip_tabs: bool,
 ) -> usize {
+    let mut matcher = HeredocMatcher::new(&delimiter.cooked, strip_tabs, delimiter.quoted);
     while index <= input.len() {
         let rest = &input[index..];
         let line_len = rest.find('\n').unwrap_or(rest.len());
@@ -1439,7 +1453,7 @@ fn skip_command_subst_pending_heredoc(
             index += '\n'.len_utf8();
         }
 
-        if heredoc_line_matches_delimiter(line, delimiter, strip_tabs) || !has_newline {
+        if matcher.matches(line, has_newline) || !has_newline {
             return index;
         }
     }
@@ -1528,7 +1542,7 @@ pub(in crate::parser) fn scan_command_substitution_body_len_inner(
 
     let mut index = 0usize;
     let mut depth = 1;
-    let mut pending_heredocs = SmallVec::<[(String, bool); 2]>::new();
+    let mut pending_heredocs = SmallVec::<[(SubstitutionDelimiter, bool); 2]>::new();
     let mut pending_case_headers = 0usize;
     let mut case_clause_depths = SmallVec::<[usize; 4]>::new();
     let mut current_word = String::with_capacity(16);

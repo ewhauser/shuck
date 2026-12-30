@@ -21,7 +21,11 @@ fn stmt_verbatim_span_from_command_span(stmt: &Stmt, command_span: Span, source:
     for redirect in &stmt.redirects {
         span = merge_non_empty_span(span, redirect.span);
         if let Some(heredoc) = redirect.heredoc() {
-            span = span.merge(extend_heredoc_body_span(heredoc.body.span, source));
+            span = span.merge(extend_heredoc_body_span(
+                heredoc.body.span,
+                source,
+                heredoc.delimiter.expands_body,
+            ));
         }
     }
     if stmt.negated {

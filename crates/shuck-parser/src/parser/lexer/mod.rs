@@ -769,7 +769,7 @@ mod substitutions;
 mod tokens;
 mod word;
 
-pub(super) use heredoc::heredoc_line_matches_delimiter;
+use heredoc::HeredocMatcher;
 pub(super) use substitutions::{
     line_has_unclosed_double_paren, scan_command_substitution_body_len,
     scan_command_substitution_body_len_inner,

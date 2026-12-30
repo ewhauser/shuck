@@ -3112,3 +3112,31 @@ bash_format_ast_cases! {
         "[ -d x ] &&\n  a |\n  b |\n  c\n"
         => "[ -d x ] &&\n\ta |\n\tb |\n\t\tc\n";
 }
+
+#[test]
+fn continued_heredoc_lines_do_not_add_closing_markers() {
+    for (source, expected) in [
+        (
+            "cat <<EOF\nfoo\\\nEOF\nEOF\necho after\n",
+            "cat <<EOF\nfoo\\\nEOF\nEOF\necho after\n",
+        ),
+        (
+            "cat <<EOF\nbody\nEO\\\nF\necho after\n",
+            "cat <<EOF\nbody\nEOF\necho after\n",
+        ),
+        (
+            "x=\"$(cat <<EOF\nbody\nEO\\\nF\n)\"\necho after\n",
+            "x=\"$(\n\tcat <<EOF\nbody\nEOF\n)\"\necho after\n",
+        ),
+    ] {
+        assert_eq!(
+            format_to_string(
+                source,
+                Some(Path::new("a.bash")),
+                &ShellFormatOptions::default()
+            ),
+            expected
+        );
+        assert_default_idempotent(source, "a.bash");
+    }
+}

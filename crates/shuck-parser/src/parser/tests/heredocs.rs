@@ -1026,3 +1026,47 @@ fn test_many_heredocs_on_one_line_keep_bodies_and_tail() {
     };
     assert_eq!(after.name.span.slice(&input), "echo");
 }
+
+#[test]
+fn heredoc_body_continuations_preserve_source_and_statement_boundaries() {
+    for (opening, body, end) in [
+        ("<<EOF", "foo\\\nEOF\n", "EOF"),
+        ("<<EOF", "body\n", "EO\\\nF"),
+        ("<<EOF", "foo\\\\\n", "EOF"),
+        ("<<EOF", "foo\\\\\\\nEOF\n", "EOF"),
+        ("<<'EOF'", "foo\\\n", "EOF"),
+        ("<<E\\OF", "EO\\\nF\n", "EOF"),
+        ("<<-EOF", "\tbody\n", "\tE\\\nO\\\nF"),
+    ] {
+        let source = format!("cat {opening}\n{body}{end}\necho after\n");
+        let parsed = Parser::with_dialect(&source, ShellDialect::Bash)
+            .parse()
+            .unwrap();
+        let stmts = &parsed.file.body.stmts;
+        assert_eq!(stmts.len(), 2, "{source:?}");
+        let shuck_ast::RedirectTarget::Heredoc(doc) = &stmts[0].redirects[0].target else {
+            panic!("expected heredoc");
+        };
+        assert_eq!(doc.body.span.slice(&source), body);
+        assert_eq!(stmts[1].span.slice(&source), "echo after\n");
+    }
+}
+
+#[test]
+fn command_substitution_joins_only_unquoted_heredoc_lines() {
+    for inner in [
+        "cat <<EOF\nbody\nEO\\\nF",
+        "cat <<EOF\nfoo\\\nEOF\n)\nEOF",
+        "cat <<'EOF'\nfoo\\\nEOF",
+    ] {
+        let source = format!("x=\"$({inner}\n)\"\necho after\n");
+        let parsed = Parser::with_dialect(&source, ShellDialect::Bash)
+            .parse()
+            .unwrap();
+        assert_eq!(parsed.file.body.stmts.len(), 2, "{source:?}");
+        assert_eq!(
+            parsed.file.body.stmts[1].span.slice(&source),
+            "echo after\n"
+        );
+    }
+}
