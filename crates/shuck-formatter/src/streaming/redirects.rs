@@ -127,9 +127,17 @@ where
             let Some(heredoc) = redirect.heredoc() else {
                 continue;
             };
-            let body = if !self.options.simplify()
-                && !self.options.minify()
-                && !heredoc_body_contains_command_substitution(&heredoc.body)
+            let strip_tabs = matches!(redirect.kind, RedirectKind::HereDocStrip);
+            // Bash joins lines before stripping leading tabs. Indenting a
+            // continued physical line would insert data into the logical line.
+            let preserve = strip_tabs
+                && heredoc.delimiter.expands_body
+                && self.options.dialect() == shuck_parser::ShellDialect::Bash
+                && self.facts().has_continued_heredoc(heredoc.body.span, false);
+            let body = if (preserve
+                || (!self.options.simplify()
+                    && !self.options.minify()
+                    && !heredoc_body_contains_command_substitution(&heredoc.body)))
                 && heredoc.body.span.end.offset() <= source.len()
                 && heredoc.body.span.start.offset() <= heredoc.body.span.end.offset()
             {
@@ -157,7 +165,7 @@ where
             self.writer.queue_heredoc(PendingHeredoc {
                 body,
                 delimiter,
-                strip_tabs: matches!(redirect.kind, RedirectKind::HereDocStrip),
+                indent: strip_tabs && !preserve,
             });
         }
     }

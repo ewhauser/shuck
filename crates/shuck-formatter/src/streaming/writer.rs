@@ -7,7 +7,7 @@ use crate::raw_syntax::LiteralLineTracker;
 pub(super) struct PendingHeredoc {
     pub(super) body: String,
     pub(super) delimiter: String,
-    pub(super) strip_tabs: bool,
+    pub(super) indent: bool,
 }
 
 pub(super) trait StreamSink {
@@ -251,7 +251,7 @@ where
         for heredoc in pending {
             self.push_output_str(self.line_ending());
             self.line_start = true;
-            if heredoc.strip_tabs {
+            if heredoc.indent {
                 self.write_indented_heredoc_text(&heredoc.body);
             } else {
                 self.write_verbatim(&heredoc.body);
@@ -273,7 +273,7 @@ where
                     .unwrap_or(&heredoc.delimiter),
                 LineEnding::Lf => &heredoc.delimiter,
             };
-            if heredoc.strip_tabs {
+            if heredoc.indent {
                 self.write_indent();
                 self.write_verbatim(delimiter.trim_start_matches('\t'));
             } else {

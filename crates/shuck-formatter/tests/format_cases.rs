@@ -3210,3 +3210,38 @@ fn continued_heredocs_allow_normal_formatting_around_the_substitution() {
         );
     }
 }
+
+#[test]
+fn bash_tab_stripped_heredocs_preserve_continued_body_bytes() {
+    let path = Some(Path::new("test.bash"));
+    for options in [
+        ShellFormatOptions::default(),
+        ShellFormatOptions::default()
+            .with_indent_style(IndentStyle::Space)
+            .with_indent_width(2),
+    ] {
+        for body in [
+            "foo\\\nEOF\n",
+            "\tfoo\\\nEOF\n",
+            "\tfoo\\\n\t\tEOF\n",
+            "foo\\\\\\\nEOF\n",
+        ] {
+            let source = format!("cat <<-EOF\n{body}EOF\necho after\n");
+            assert_unchanged_with_ast(&source, path, &options);
+        }
+    }
+}
+
+#[test]
+fn tab_stripped_heredocs_without_bash_continuations_still_indent() {
+    for (file, marker, line) in [
+        ("test.bash", "EOF", "foo"),
+        ("test.bash", "EOF", "foo\\\\"),
+        ("test.bash", "'EOF'", "foo\\"),
+        ("test.sh", "EOF", "foo\\"),
+    ] {
+        let source = format!("cat <<-{marker}\n{line}\nEOF\necho after\n");
+        let expected = format!("cat <<-{marker}\n\t{line}\nEOF\necho after\n");
+        assert_formats_file_stably(&source, file, &expected);
+    }
+}
