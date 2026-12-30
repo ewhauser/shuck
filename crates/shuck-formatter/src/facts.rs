@@ -1330,6 +1330,38 @@ impl<'source> FormatterFacts<'source> {
             .unwrap_or_else(|| unreachable!("missing case item facts"))
     }
 
+    /// The index retains the body end even for empty documents with a split marker.
+    pub(crate) fn has_continued_heredoc(&self, span: Span, raw_layout: bool) -> bool {
+        let source = self.source_map.source();
+        let range = span.to_range();
+        let docs = self.indexer.region_index().heredocs();
+        let start = docs.partition_point(|doc| doc.body_range.start() < range.start());
+        docs[start..]
+            .iter()
+            .take_while(|doc| doc.body_range.start() < range.end())
+            .any(|doc| {
+                let start = usize::from(doc.body_range.start());
+                let end = usize::from(doc.body_range.end());
+                // Raw shell indentation also treats escaped backslashes and
+                // backslashes followed by spaces as continuation cues.
+                let continued = |line: &str| {
+                    if raw_layout {
+                        crate::raw_syntax::line_without_continuation_backslash(line).is_some()
+                    } else {
+                        line.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
+                    }
+                };
+                source
+                    .get(start..end)
+                    .is_some_and(|body| body.lines().any(continued))
+                    || (raw_layout
+                        && source
+                            .get(end..span.end.offset())
+                            .and_then(|tail| tail.lines().next())
+                            .is_some_and(continued))
+            })
+    }
+
     pub(crate) fn offset_is_in_heredoc_body(&self, offset: usize) -> bool {
         self.indexer
             .region_index()

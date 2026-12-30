@@ -83,7 +83,13 @@ where
     ) {
         let mut target = self.take_scratch_buffer();
         match (redirect.word_target(), redirect.heredoc()) {
-            (Some(word), None) => self.render_word_to_buffer(word, &mut target),
+            (Some(word), None) => {
+                if let Some(raw) = self.preserved_heredoc_word(word) {
+                    target.push_str(raw);
+                } else {
+                    self.render_word_to_buffer(word, &mut target);
+                }
+            }
             (None, Some(heredoc)) => {
                 self.render_word_to_buffer(&heredoc.delimiter.raw, &mut target);
             }

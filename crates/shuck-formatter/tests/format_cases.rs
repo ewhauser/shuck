@@ -3154,3 +3154,59 @@ fn split_heredoc_body_lines_stay_inside_the_document() {
         assert_default_idempotent(&source, "fixture.sh");
     }
 }
+
+#[test]
+fn continued_heredoc_body_does_not_end_at_a_physical_marker() {
+    for source in [
+        "echo $(cat <<E\nx\\\nE\n)\nE\n)\necho after\n",
+        "v=\"$(cat <<E\nx\\\nE\n)\nE\n)\"\necho \"$v\"\n",
+        "v=(\"$(cat <<E\nx\\\nE\n)\nE\n)\")\necho after\n",
+        "echo $(cat <<E\nx\\\\\\\nE\n)\nE\n)\necho after\n",
+        "echo $(cat <<-E\n\tx\\\nE\n)\n\tE\n)\necho after\n",
+        "echo $(cat <<EF\nx\\\nEF\n)\nE\\\nF\n)\necho after\n",
+    ] {
+        assert_formats_file_stably(source, "test.bash", source);
+    }
+}
+
+#[test]
+fn quoted_substitutions_keep_continued_heredoc_lines_literal() {
+    for source in [
+        "echo \"x$(cat <<EF\nE\\\nF\n)\"\necho after\n",
+        "echo \"$(cat <<EF\nbody\nE\\\nF\n)y\"\necho after\n",
+        "echo \"x$(cat <<EF\nx\\\\\nEF\n)\"\necho after\n",
+        "echo \"x$(cat <<EF\nx\\ \nEF\n)\"\necho after\n",
+        "v=\"x$(cat <<EF\n  a\\\n b\nE\\\nF\n)y\"\necho \"$v\"\n",
+        "echo \"x$(cat <<E\nx\\\nE\n)\nE\n)y\"\necho after\n",
+        "echo $(echo \"x$(cat <<EF\nE\\\nF\n)\")\necho after\n",
+        "\":$(cat <<EF\nE\\\nF\n)\"\necho after\n",
+        "echo >\"x$(cat <<EF\nE\\\nF\n)\"\necho after\n",
+    ] {
+        assert_formats_file_stably(source, "test.bash", source);
+    }
+}
+
+#[test]
+fn continued_heredocs_allow_normal_formatting_around_the_substitution() {
+    for (source, expected) in [
+        (
+            "if true; then\n  echo  $(\n    cat <<E\nx\\\nE\n)\nE\n  )\nfi\necho   after\n",
+            "if true; then\n\techo $(\n    cat <<E\nx\\\nE\n)\nE\n  )\nfi\necho after\n",
+        ),
+        (
+            "echo  \"x$(cat <<EF\nE\\\nF \necho inside\nEF\n)y\"   $(echo   ok)\n",
+            "echo \"x$(cat <<EF\nE\\\nF \necho inside\nEF\n)y\" $(echo ok)\n",
+        ),
+        (
+            "echo $(cat <<E\nx\\\\\nE\n)\necho after\n",
+            "echo $(\n\tcat <<E\nx\\\\\nE\n)\necho after\n",
+        ),
+    ] {
+        assert_formats_file_stably(source, "test.bash", expected);
+        assert_source_and_ast_paths_match(
+            source,
+            Some(Path::new("test.bash")),
+            &ShellFormatOptions::default(),
+        );
+    }
+}
