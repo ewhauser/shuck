@@ -441,3 +441,45 @@ fn test_parse_glob_of_unescaped_double_left_bracket_stays_word() {
     assert_eq!(command.args[0].span.slice(input), "[[z]");
     assert_eq!(command.args[1].span.slice(input), "[]z]");
 }
+
+#[test]
+fn unmatched_brace_runs_preserve_bash_words_and_command_boundaries() {
+    for quote in ["", "'", "\""] {
+        for n in [2, 3, 9_999, 10_000, 10_001, 32_768] {
+            let arg = format!("{quote}{}{quote}", "{".repeat(n));
+            let input = format!("echo {arg}\necho ok\n");
+            let parsed = Parser::with_dialect(&input, ShellDialect::Bash)
+                .parse()
+                .unwrap();
+            assert_eq!(parsed.status, ParseStatus::Clean);
+            assert!(parsed.diagnostics.is_empty());
+            assert_eq!(parsed.file.body.len(), 2);
+            let command = expect_simple(&parsed.file.body[0]);
+            assert_eq!(command.args.len(), 1);
+            let word = &command.args[0];
+            assert_eq!(word.span.slice(&input), arg);
+            assert!(word.brace_syntax().is_empty());
+            assert_eq!(
+                expect_simple(&parsed.file.body[1]).args[0].render(&input),
+                "ok"
+            );
+        }
+    }
+}
+
+#[test]
+fn unmatched_openers_keep_nested_adjacent_and_template_spans() {
+    for (input, expected) in [
+        ("{", vec![]),
+        ("{{{{{}", vec!["{}"]),
+        ("{{{{{x}}", vec!["{{{x}}"]),
+        ("π{{{{{a,b}{1..3}{{", vec!["{a,b}", "{1..3}"]),
+        ("{{{{{a,{b,c},d}", vec!["{a,{b,c},d}", "{b,c}"]),
+        ("'{{{{{a,b}'", vec!["{a,b}"]),
+        ("\"{{{{{1..3}\"", vec!["{1..3}"]),
+        (r"{{{{{a\},b}", vec![r"{a\},b}"]),
+    ] {
+        let word = Parser::parse_word_string(input);
+        assert_eq!(brace_slices(&word, input), expected, "{input}");
+    }
+}

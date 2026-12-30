@@ -760,8 +760,20 @@ impl<'a> Parser<'a> {
                     continue;
                 }
 
-                frame.position.advance('{');
-                frame.index += '{'.len_utf8();
+                // Both scans failed. Each ordinary opener needs a closer.
+                // A template can also absorb one odd trailing opener in a
+                // run (e.g. {{{x}}), so leave that extra candidate intact.
+                let rest = &bytes[frame.index..];
+                let run = rest.iter().take_while(|&&b| b == b'{').count();
+                let closers = memchr::memchr_iter(b'}', &rest[run..]).take(run).count();
+                if closers == 0 {
+                    break;
+                }
+                let skip = run.saturating_sub(closers + 1).max(1);
+                frame.position = frame
+                    .position
+                    .advanced_by(&frame.text[frame.index..frame.index + skip]);
+                frame.index += skip;
             }
         }
     }
