@@ -345,45 +345,46 @@ impl<'a> Parser<'a> {
             chars: &[(char, Position)],
             start: usize,
             quote_context: BraceQuoteContext,
+            next_template_start: &mut usize,
         ) -> Option<usize> {
-            if chars.get(start)?.0 != '{' || chars.get(start + 1)?.0 != '{' {
+            if start < *next_template_start || chars.get(start + 1)?.0 != '{' {
                 return None;
             }
 
-            let mut index = start + 2;
-            let mut depth = 1usize;
+            let mut run_end = start + 2;
+            while chars.get(run_end).is_some_and(|&(ch, _)| ch == '{') {
+                run_end += 1;
+            }
+            let pairs = (run_end - start) / 2;
+            let mut index = run_end;
+            let mut depth = pairs;
+            let mut min_depth = pairs;
 
-            while index < chars.len() {
-                if matches!(quote_context, BraceQuoteContext::Unquoted) && chars[index].0 == '\\' {
-                    index += 1;
-                    if index < chars.len() {
+            while index + 1 < chars.len() {
+                match (chars[index].0, chars[index + 1].0) {
+                    ('\\', _) if matches!(quote_context, BraceQuoteContext::Unquoted) => {}
+                    ('{', '{') => depth += 1,
+                    ('}', '}') => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some(index + 2);
+                        }
+                        min_depth = min_depth.min(depth);
+                    }
+                    _ => {
                         index += 1;
+                        continue;
                     }
-                    continue;
                 }
-
-                if chars.get(index).is_some_and(|(ch, _)| *ch == '{')
-                    && chars.get(index + 1).is_some_and(|(ch, _)| *ch == '{')
-                {
-                    depth += 1;
-                    index += 2;
-                    continue;
-                }
-
-                if chars.get(index).is_some_and(|(ch, _)| *ch == '}')
-                    && chars.get(index + 1).is_some_and(|(ch, _)| *ch == '}')
-                {
-                    depth -= 1;
-                    index += 2;
-                    if depth == 0 {
-                        return Some(index);
-                    }
-                    continue;
-                }
-
-                index += 1;
+                index += 2;
             }
 
+            // All starts in this run see the same suffix. Its lowest depth
+            // tells us how many leading pairs can close. Keep those pairs
+            // plus one possible literal '{' (as in {{{x}}), and still let
+            // the outer scanner process every brace for ordinary expansions.
+            let closed_pairs = pairs - min_depth;
+            *next_template_start = run_end - 2 * closed_pairs - 1;
             None
         }
 
@@ -394,6 +395,7 @@ impl<'a> Parser<'a> {
         }
 
         let mut index = 0usize;
+        let mut next_template_start = 0;
         let mut quote_state = quote_state(initial_quote_context);
         let mut stack = Vec::<Candidate>::new();
 
@@ -420,8 +422,12 @@ impl<'a> Parser<'a> {
 
             let current_quote_context = quote_context(quote_state);
             if ch == '{'
-                && let Some(end_index) =
-                    template_placeholder_end(chars, index, current_quote_context)
+                && let Some(end_index) = template_placeholder_end(
+                    chars,
+                    index,
+                    current_quote_context,
+                    &mut next_template_start,
+                )
             {
                 out.push(BraceSyntax {
                     kind: BraceSyntaxKind::TemplatePlaceholder,
