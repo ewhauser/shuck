@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.14](https://github.com/ewhauser/shuck/compare/v0.2.13...v0.2.14) (2026-12-31)
+
+
+### Bug Fixes
+
+* **linter:** avoid UTF-8 panics after recovered quotes in brace scans ([#1439](https://github.com/ewhauser/shuck/issues/1439)) ([b10d601](https://github.com/ewhauser/shuck/commit/b10d60174ae470d25055ed16f37740147b76c0f5))
+* **parser:** avoid rescanning runs of unmatched opening braces ([#1437](https://github.com/ewhauser/shuck/issues/1437)) ([ee949b4](https://github.com/ewhauser/shuck/commit/ee949b45d06f28555b2b074ef4ca86b16fc1c50b))
+* **parser:** preserve quoting for continued heredoc delimiters ([#1428](https://github.com/ewhauser/shuck/issues/1428)) ([85e6b4c](https://github.com/ewhauser/shuck/commit/85e6b4c563af55881e085cc20ba5f9282b11b0c0))
+* **semantic:** recognize Zsh read targets with prompts ([#1435](https://github.com/ewhauser/shuck/issues/1435)) ([754a96c](https://github.com/ewhauser/shuck/commit/754a96c46ff171d462215b124ccd61a5ce527506))
+
 ## [0.2.13](https://github.com/ewhauser/shuck/compare/v0.2.12...v0.2.13) (2026-12-15)
 
 
