@@ -56,12 +56,14 @@ jobs:
         run: cargo fuzz --help >/dev/null 2>&1 || cargo install cargo-fuzz --locked
       - name: "Initialize fuzz corpus"
         run: bash ./scripts/fuzz-init.sh --ci
+      # Let libFuzzer save a reproducer before the job times out on a slow input.
       - name: "Run cargo-fuzz target"
         run: |
           mkdir -p "fuzz/artifacts/${{ matrix.target }}"
           cd fuzz
           cargo +nightly fuzz run -s none "${{ matrix.target }}" -- \
             -artifact_prefix="artifacts/${{ matrix.target }}/" \
+            -timeout=120 \
             -max_total_time=300
       - name: "Upload cargo-fuzz artifacts"
         if: failure()
