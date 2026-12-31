@@ -479,7 +479,7 @@ impl<'a> Parser<'a> {
             .map(|word| (Name::from(word), self.current_span))
     }
 
-    pub(super) fn current_static_token_text(&self) -> Option<(String, bool)> {
+    pub(super) fn current_static_token_text(&self, continued: bool) -> Option<(String, bool)> {
         let token = self.current_token.as_ref()?;
         let raw_text = token.word_string()?;
         let text_had_escape_markers = raw_text.contains('\x00');
@@ -494,7 +494,7 @@ impl<'a> Parser<'a> {
             TokenKind::QuotedWord if !Self::word_text_needs_parse(&text) => Some((text, true)),
             TokenKind::Word if !Self::word_text_needs_parse(&text) => Some((
                 text,
-                token.flags.has_cooked_text() || text_had_escape_markers,
+                text_had_escape_markers || (!continued && token.flags.has_cooked_text()),
             )),
             _ => None,
         }
