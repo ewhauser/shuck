@@ -1,5 +1,7 @@
 use super::*;
 
+const MAX_BRACE_LOOKAHEAD: usize = 10_000;
+
 impl<'a> Lexer<'a> {
     /// Check if this is a file descriptor redirect (e.g., 2>, 2>>, 2>&1)
     /// or just a regular word starting with a digit
@@ -283,8 +285,11 @@ impl<'a> Lexer<'a> {
                 } else {
                     // Unmatched literal braces in regexes like ^{ should not swallow
                     // trailing delimiters such as ]] or then.
-                    Self::push_capture_char(&mut word, ch);
-                    self.advance();
+                    let count = self.unmatched_brace_prefix();
+                    for _ in 0..count {
+                        Self::push_capture_char(&mut word, ch);
+                        self.advance();
+                    }
                 }
             } else if ch == '`' {
                 // Preserve legacy backticks verbatim so the parser can keep the
@@ -818,9 +823,27 @@ impl<'a> Lexer<'a> {
         self.brace_segment_closes_before_boundary(true)
     }
 
-    fn brace_segment_closes_before_boundary(&self, allow_blanks: bool) -> bool {
-        const MAX_LOOKAHEAD: usize = 10_000;
+    // Called after the first opener failed. Even the last opener in the run
+    // can only see MAX_BRACE_LOOKAHEAD more characters. Counting quoted and
+    // escaped closers too gives a conservative bound on possible matches.
+    fn unmatched_brace_prefix(&self) -> usize {
+        let mut chars = self.lookahead_chars().peekable();
+        let mut run = 0usize;
+        while run < MAX_BRACE_LOOKAHEAD && chars.next_if_eq(&'{').is_some() {
+            run += 1;
+        }
+        if run <= 1 {
+            return 1;
+        }
+        let closers = chars
+            .take(MAX_BRACE_LOOKAHEAD)
+            .filter(|&c| c == '}')
+            .take(run)
+            .count();
+        run.saturating_sub(closers).max(1)
+    }
 
+    fn brace_segment_closes_before_boundary(&self, allow_blanks: bool) -> bool {
         let mut chars = self.lookahead_chars();
         if chars.next() != Some('{') {
             return false;
@@ -837,7 +860,7 @@ impl<'a> Lexer<'a> {
 
         for ch in chars {
             scanned += 1;
-            if scanned > MAX_LOOKAHEAD {
+            if scanned > MAX_BRACE_LOOKAHEAD {
                 return false;
             }
 
