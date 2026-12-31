@@ -593,7 +593,7 @@ pub(crate) fn collect_unclassified_literal_brace_spans(
                 break;
             }
 
-            index = excluded_span.end_offset;
+            index = text.ceil_char_boundary(excluded_span.end_offset);
             excluded_index += 1;
         }
 
@@ -1201,7 +1201,7 @@ pub(crate) fn collect_escaped_parameter_expansion_brace_edge_spans(
             }
             previous_char = None;
             previous_char_escaped = false;
-            index = excluded_span.end_offset;
+            index = text.ceil_char_boundary(excluded_span.end_offset);
             excluded_index += 1;
         }
 
@@ -1497,7 +1497,7 @@ pub(crate) fn collect_raw_escaped_parameter_brace_edge_spans(
 
             previous_char = None;
             previous_char_escaped = false;
-            index = excluded_span.end_offset;
+            index = text.ceil_char_boundary(excluded_span.end_offset);
             excluded_index += 1;
         }
 
