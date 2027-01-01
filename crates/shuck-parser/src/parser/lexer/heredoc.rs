@@ -1,14 +1,20 @@
 use super::*;
 
 impl<'a> Lexer<'a> {
+    #[cfg(test)]
+    pub(super) fn read_heredoc(&mut self, delimiter: &str, strip_tabs: bool) -> HeredocRead {
+        self.read_heredoc_with_quoting(delimiter, strip_tabs, false)
+    }
+
     /// Read here document content until the delimiter line is found
-    pub(in crate::parser) fn read_heredoc(
+    pub(in crate::parser) fn read_heredoc_with_quoting(
         &mut self,
         delimiter: &str,
         strip_tabs: bool,
+        quoted: bool,
     ) -> HeredocRead {
         if self.reinject_tail_is_plain && self.reinject_buf.back() == Some(&'\n') {
-            return self.read_heredoc_keeping_plain_tail(delimiter, strip_tabs);
+            return self.read_heredoc_keeping_plain_tail(delimiter, strip_tabs, quoted);
         }
 
         // Save rest of current line (after the delimiter token on the command line).
@@ -53,6 +59,8 @@ impl<'a> Lexer<'a> {
                 && (saw_non_whitespace_tail || self.heredoc_tail_line_join_stays_in_tail())
                 && consecutive_backslashes.is_multiple_of(2);
             if backslash_continues_line {
+                // Look ahead only once across a chain of blank continuations.
+                saw_non_whitespace_tail = true;
                 rest_of_line.push(ch);
                 rest_of_line.push('\n');
                 self.advance();
@@ -87,7 +95,7 @@ impl<'a> Lexer<'a> {
             previous_tail_char = Some(ch);
         }
 
-        let (content, content_span) = self.read_heredoc_body(delimiter, strip_tabs);
+        let (content, content_span) = self.read_heredoc_body(delimiter, strip_tabs, quoted);
 
         // Re-inject the command-line tail so subsequent same-line tokens (pipes,
         // redirects, command words, additional heredocs) stay visible to the
@@ -130,13 +138,14 @@ impl<'a> Lexer<'a> {
         &mut self,
         delimiter: &str,
         strip_tabs: bool,
+        quoted: bool,
     ) -> HeredocRead {
         let rest_of_line_start = self.current_position();
         let tail = std::mem::take(&mut self.reinject_buf);
         // With the replay buffer set aside, continue from the source cursor.
         self.sync_offset_to_cursor();
 
-        let (content, content_span) = self.read_heredoc_body(delimiter, strip_tabs);
+        let (content, content_span) = self.read_heredoc_body(delimiter, strip_tabs, quoted);
 
         let post_heredoc_offset = self.offset;
         self.offset = rest_of_line_start.offset();
@@ -149,7 +158,12 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn read_heredoc_body(&mut self, delimiter: &str, strip_tabs: bool) -> (String, Span) {
+    fn read_heredoc_body(
+        &mut self,
+        delimiter: &str,
+        strip_tabs: bool,
+        quoted: bool,
+    ) -> (String, Span) {
         let mut content = String::with_capacity(64);
         let mut current_line = String::with_capacity(64);
         // If we just drained a heredoc replay buffer (for example when multiple
@@ -157,6 +171,8 @@ impl<'a> Lexer<'a> {
         // position before we measure the body span.
         self.sync_offset_to_cursor();
         let content_start = self.current_position();
+        let mut matcher = HeredocMatcher::new(self.heredoc_dialect, delimiter, strip_tabs, quoted);
+        let mut raw_start = 0;
         let mut current_line_start = content_start;
         let content_end;
 
@@ -179,7 +195,8 @@ impl<'a> Lexer<'a> {
                 let line = &rest[..line_len];
                 let has_newline = line_len < rest.len();
 
-                if heredoc_line_matches_delimiter(line, delimiter, strip_tabs) {
+                if matcher.matches(line, has_newline) {
+                    content.truncate(raw_start);
                     content_end = current_line_start;
                     self.consume_source_bytes(line_len);
                     if has_newline {
@@ -194,7 +211,10 @@ impl<'a> Lexer<'a> {
                 if has_newline {
                     self.consume_ascii_chars(1);
                     content.push('\n');
-                    current_line_start = self.current_position();
+                    if matcher.joined.is_none() {
+                        current_line_start = self.current_position();
+                        raw_start = content.len();
+                    }
                     continue;
                 }
 
@@ -206,14 +226,18 @@ impl<'a> Lexer<'a> {
                 Some('\n') => {
                     self.advance();
                     // Check if current line matches delimiter
-                    if heredoc_line_matches_delimiter(&current_line, delimiter, strip_tabs) {
+                    if matcher.matches(&current_line, true) {
+                        content.truncate(raw_start);
                         content_end = current_line_start;
                         break;
                     }
                     content.push_str(&current_line);
                     content.push('\n');
                     current_line.clear();
-                    current_line_start = self.current_position();
+                    if matcher.joined.is_none() {
+                        current_line_start = self.current_position();
+                        raw_start = content.len();
+                    }
                 }
                 Some(ch) => {
                     current_line.push(ch);
@@ -221,7 +245,8 @@ impl<'a> Lexer<'a> {
                 }
                 None => {
                     // End of input - check last line
-                    if heredoc_line_matches_delimiter(&current_line, delimiter, strip_tabs) {
+                    if matcher.matches(&current_line, false) {
+                        content.truncate(raw_start);
                         content_end = current_line_start;
                         break;
                     }
@@ -243,12 +268,9 @@ impl<'a> Lexer<'a> {
             return false;
         }
 
-        for ch in chars {
-            if matches!(ch, ' ' | '\t') {
+        while let Some(ch) = chars.next() {
+            if matches!(ch, ' ' | '\t') || (ch == '\\' && chars.next() == Some('\n')) {
                 continue;
-            }
-            if ch == '\n' {
-                return false;
             }
             return matches!(ch, '|' | '&' | ';' | '<' | '>')
                 || (ch == '#' && self.comments_enabled());
@@ -258,26 +280,70 @@ impl<'a> Lexer<'a> {
     }
 }
 
-pub(in crate::parser) fn heredoc_line_matches_delimiter(
-    line: &str,
-    delimiter: &str,
+/// Keep the logical line only for matching. Callers retain the physical
+/// lines, including backslashes and newlines, for source spans and rendering.
+pub(super) struct HeredocMatcher<'a> {
+    delimiter: &'a str,
     strip_tabs: bool,
-) -> bool {
-    let line = if strip_tabs {
-        line.trim_start_matches('\t')
-    } else {
-        line
-    };
+    join_lines: bool,
+    dialect: ShellDialect,
+    joined: Option<String>,
+}
 
-    if line == delimiter {
-        return true;
+impl<'a> HeredocMatcher<'a> {
+    pub(super) fn new(
+        dialect: ShellDialect,
+        delimiter: &'a str,
+        strip_tabs: bool,
+        quoted: bool,
+    ) -> Self {
+        Self {
+            delimiter,
+            strip_tabs,
+            join_lines: !quoted,
+            dialect,
+            joined: None,
+        }
     }
 
-    let Some(trailing) = line.strip_prefix(delimiter) else {
-        return false;
-    };
+    pub(super) fn matches(&mut self, line: &str, newline: bool) -> bool {
+        if self.join_lines
+            && newline
+            && line.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
+        {
+            // zsh strips tabs before joining, even when the first segment is empty.
+            let mut segment = &line[..line.len() - 1];
+            if self.dialect == ShellDialect::Zsh && self.joined.is_none() {
+                segment = self.strip_indent(segment);
+            }
+            self.joined.get_or_insert_default().push_str(segment);
+            return false;
+        }
+        if let Some(mut prefix) = self.joined.take() {
+            // dash joins body text but only checks a marker at the start
+            // of a physical line, before reading its first character.
+            if self.dialect == ShellDialect::Posix && !prefix.is_empty() {
+                return false;
+            }
+            if self.dialect == ShellDialect::Zsh {
+                return self.delimiter.strip_prefix(&prefix) == Some(line);
+            }
+            prefix.push_str(line);
+            // Only physical markers get the existing trailing whitespace tolerance.
+            return self.strip_indent(&prefix) == self.delimiter;
+        }
+        self.strip_indent(line)
+            .strip_prefix(self.delimiter)
+            .is_some_and(|tail| tail.bytes().all(|b| matches!(b, b' ' | b'\t')))
+    }
 
-    trailing.chars().all(|ch| matches!(ch, ' ' | '\t'))
+    fn strip_indent<'s>(&self, line: &'s str) -> &'s str {
+        if self.strip_tabs {
+            line.trim_start_matches('\t')
+        } else {
+            line
+        }
+    }
 }
 
 fn heredoc_tail_hash_starts_comment(previous_tail_char: Option<char>) -> bool {

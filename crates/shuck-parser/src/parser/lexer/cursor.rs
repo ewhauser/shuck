@@ -11,15 +11,17 @@ impl<'a> Lexer<'a> {
         )
     }
 
-    /// Create a new lexer with a custom max substitution nesting depth.
-    /// Limits recursion in read_command_subst_into().
-    pub(in crate::parser) fn with_max_subst_depth(input: &'a str, max_depth: usize) -> Self {
-        Self::with_max_subst_depth_and_profile(
-            input,
-            max_depth,
-            &ShellProfile::native(super::ShellDialect::Bash),
-            None,
-        )
+    /// Keep alias tokenization defaults, but match nested heredocs as in the caller.
+    pub(in crate::parser) fn for_alias(
+        input: &'a str,
+        max_depth: usize,
+        dialect: ShellDialect,
+    ) -> Self {
+        Self {
+            max_subst_depth: max_depth,
+            heredoc_dialect: dialect,
+            ..Self::new(input)
+        }
     }
 
     /// Create a new lexer using the provided shell profile.
@@ -44,6 +46,7 @@ impl<'a> Lexer<'a> {
         zsh_timeline: Option<Arc<ZshOptionTimeline>>,
     ) -> Self {
         Self {
+            heredoc_dialect: shell_profile.dialect,
             input,
             offset: 0,
             cursor: Cursor::new(input),

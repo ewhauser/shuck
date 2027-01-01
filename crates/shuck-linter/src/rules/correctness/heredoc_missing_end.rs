@@ -77,6 +77,34 @@ mod tests {
     use crate::{Applicability, LinterSettings, Rule};
 
     #[test]
+    fn later_heredoc_split_markers_respect_quoting() {
+        let settings = LinterSettings::for_rule(Rule::HeredocMissingEnd);
+        for op in ["<<", "<<-"] {
+            let source = format!("#!/bin/bash\ncat <<A {op}true\nA\ntr\\\nue\necho done\n");
+            assert!(test_snippet(&source, &settings).is_empty());
+            let quoted = source.replace("true", "'true'");
+            assert_eq!(test_snippet(&quoted, &settings).len(), 1);
+        }
+    }
+
+    #[test]
+    fn split_marker_requires_a_later_physical_closer_in_sh_and_dash() {
+        let settings = LinterSettings::for_rule(Rule::HeredocMissingEnd);
+        for shell in ["sh", "dash"] {
+            let source = format!("#!/bin/{shell}\ncat <<EOF\nbody\nEO\\\nF\necho after\n");
+            let diagnostics = test_snippet(&source, &settings);
+            assert_eq!(diagnostics.len(), 1);
+            assert_eq!(diagnostics[0].span.slice(&source), "<<EOF");
+            assert!(test_snippet(&format!("{source}EOF\n"), &settings).is_empty());
+            assert_eq!(
+                test_snippet(&format!("{source}foo\\\nEOF\n"), &settings).len(),
+                1
+            );
+        }
+        assert!(test_snippet("#!/bin/bash\ncat <<EOF\nEO\\\nF\n", &settings).is_empty());
+    }
+
+    #[test]
     fn reports_heredoc_without_a_closing_marker() {
         let source = "\
 #!/bin/sh

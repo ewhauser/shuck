@@ -7,7 +7,8 @@ use crate::raw_syntax::LiteralLineTracker;
 pub(super) struct PendingHeredoc {
     pub(super) body: String,
     pub(super) delimiter: String,
-    pub(super) strip_tabs: bool,
+    pub(super) indent: bool,
+    pub(super) preserve_continuations: bool,
 }
 
 pub(super) trait StreamSink {
@@ -251,8 +252,8 @@ where
         for heredoc in pending {
             self.push_output_str(self.line_ending());
             self.line_start = true;
-            if heredoc.strip_tabs {
-                self.write_indented_heredoc_text(&heredoc.body);
+            if heredoc.indent {
+                self.write_indented_heredoc_text(&heredoc.body, heredoc.preserve_continuations);
             } else {
                 self.write_verbatim(&heredoc.body);
             }
@@ -273,7 +274,7 @@ where
                     .unwrap_or(&heredoc.delimiter),
                 LineEnding::Lf => &heredoc.delimiter,
             };
-            if heredoc.strip_tabs {
+            if heredoc.indent {
                 self.write_indent();
                 self.write_verbatim(delimiter.trim_start_matches('\t'));
             } else {
@@ -308,11 +309,26 @@ where
         self.push_output_str(text);
     }
 
-    fn write_indented_heredoc_text(&mut self, text: &str) {
+    fn write_indented_heredoc_text(&mut self, text: &str, preserve_continuations: bool) {
+        // Exclude continued logical lines from both the common indent and
+        // the rewrite. Tabs after a joined newline are part of the data.
+        let lines = || {
+            text.split_inclusive('\n').scan(false, |continued, line| {
+                let previous = *continued;
+                *continued = preserve_continuations
+                    && line
+                        .strip_suffix('\n')
+                        .is_some_and(|s| crate::trailing_backslash_count(s) % 2 == 1);
+                Some((line, previous || *continued))
+            })
+        };
         let indent_level = self.indent_level.saturating_add(1);
         let prefix = self.options.indent_prefix(indent_level);
         let base_tabs = if matches!(self.options.indent_style(), IndentStyle::Tab) {
-            text.lines()
+            lines()
+                .filter_map(|(line, protected)| {
+                    (!protected).then_some(line.trim_end_matches(['\r', '\n']))
+                })
                 .filter(|line| !line.is_empty())
                 .map(|line| line.bytes().take_while(|byte| *byte == b'\t').count())
                 .min()
@@ -320,9 +336,11 @@ where
         } else {
             0
         };
-        let mut rest = text;
-        while !rest.is_empty() {
-            let (line, next, _) = super::split_first_line_including_newline(rest);
+        for (line, protected) in lines() {
+            if protected {
+                self.write_verbatim(line);
+                continue;
+            }
             let content = line.trim_end_matches(['\r', '\n']);
             if !content.is_empty() {
                 match self.options.indent_style() {
@@ -344,7 +362,6 @@ where
                 self.push_output_str(line);
             }
             self.line_start = line.ends_with('\n');
-            rest = next;
         }
     }
 

@@ -1068,3 +1068,136 @@ fn test_many_heredocs_on_one_line_keep_bodies_and_tail() {
     };
     assert_eq!(after.name.span.slice(&input), "echo");
 }
+
+#[test]
+fn heredoc_body_continuations_preserve_source_and_statement_boundaries() {
+    for (opening, body, end) in [
+        ("<<EOF", "foo\\\nEOF\n", "EOF"),
+        ("<<EOF", "body\n", "EO\\\nF"),
+        ("<<EOF", "foo\\\\\n", "EOF"),
+        ("<<EOF", "foo\\\\\\\nEOF\n", "EOF"),
+        ("<<'EOF'", "foo\\\n", "EOF"),
+        ("<<\\EOF \\\n  \\\n;", "foo\\\n\tEOF\ninside\n", "EOF"),
+        ("<<E\\OF", "EO\\\nF\n", "EOF"),
+        ("<<-EOF", "\tbody\n", "\tE\\\nO\\\nF"),
+    ] {
+        let source = format!("cat {opening}\n{body}{end}\necho after\n");
+        let parsed = Parser::with_dialect(&source, ShellDialect::Bash)
+            .parse()
+            .unwrap();
+        let stmts = &parsed.file.body.stmts;
+        assert_eq!(stmts.len(), 2, "{source:?}");
+        let shuck_ast::RedirectTarget::Heredoc(doc) = &stmts[0].redirects[0].target else {
+            panic!("expected heredoc");
+        };
+        assert_eq!(doc.body.span.slice(&source), body);
+        assert_eq!(stmts[1].span.slice(&source), "echo after\n");
+    }
+}
+
+#[test]
+fn command_substitution_joins_only_unquoted_heredoc_lines() {
+    for inner in [
+        "cat <<EOF\nbody\nEO\\\nF",
+        "cat <<EOF\nfoo\\\nEOF\n)\nEOF",
+        "cat <<'EOF'\nfoo\\\nEOF",
+    ] {
+        let source = format!("x=\"$({inner}\n)\"\necho after\n");
+        let parsed = Parser::with_dialect(&source, ShellDialect::Bash)
+            .parse()
+            .unwrap();
+        assert_eq!(parsed.file.body.stmts.len(), 2, "{source:?}");
+        assert_eq!(
+            parsed.file.body.stmts[1].span.slice(&source),
+            "echo after\n"
+        );
+    }
+}
+
+#[test]
+fn continued_body_lines_do_not_close_heredocs_prematurely() {
+    for (dialect, body) in [
+        (ShellDialect::Bash, "EO\\\nF \necho inside\n"),
+        (ShellDialect::Bash, "EO\\\nF\t\necho inside\n"),
+        (ShellDialect::Posix, "EO\\\nF\necho inside\n"),
+        (ShellDialect::Posix, "foo\\\nEOF\necho inside\n"),
+        (ShellDialect::Zsh, "foo\\\nEOF\necho inside\n"),
+        (ShellDialect::Mksh, "foo\\\nEOF\necho inside\n"),
+    ] {
+        let source = format!("cat <<EOF\n{body}EOF\necho after\n");
+        let file = Parser::with_dialect(&source, dialect).parse().unwrap().file;
+        assert_eq!(file.body.len(), 2, "{dialect:?} {source:?}");
+        let doc = redirect_heredoc(&file.body[0].redirects[0]);
+        assert_eq!(doc.body.span.slice(&source), body);
+        assert_eq!(file.body[1].span.slice(&source), "echo after\n");
+
+        // A literal ')' in the body must not close the substitution.
+        let nested = format!("echo $(cat <<EOF\n{body})\nEOF\n)\necho after\n");
+        let file = Parser::with_dialect(&nested, dialect).parse().unwrap().file;
+        assert_eq!(file.body.len(), 2, "{dialect:?} {nested:?}");
+        assert_eq!(file.body[1].span.slice(&nested), "echo after\n");
+        let arg = &expect_simple(&file.body[0]).args[0];
+        let WordPart::CommandSubstitution { body: inner, .. } = &arg.parts[0].kind else {
+            panic!("expected command substitution");
+        };
+        assert_eq!(inner.len(), 1);
+        let doc = redirect_heredoc(&inner[0].redirects[0]);
+        assert_eq!(doc.body.span.slice(&nested), format!("{body})\n"));
+    }
+}
+
+#[test]
+fn split_markers_close_in_bash_mksh_and_zsh() {
+    for dialect in [ShellDialect::Bash, ShellDialect::Mksh, ShellDialect::Zsh] {
+        for input in [
+            "cat <<EOF\nbody\nEO\\\nF\necho after\n",
+            "echo $(cat <<EOF\nbody\nEO\\\nF\n)\necho after\n",
+        ] {
+            let file = Parser::with_dialect(input, dialect).parse().unwrap().file;
+            assert_eq!(file.body.len(), 2, "{dialect:?}");
+            assert_eq!(file.body[1].span.slice(input), "echo after\n");
+        }
+    }
+}
+
+#[test]
+fn zsh_strips_tabs_only_on_the_first_line_of_a_continued_marker() {
+    let body = "\\\n\ttr\\\nue\necho   OUT\n";
+    let source = format!("cat <<-true\n{body}true\necho after\n");
+    let file = Parser::with_dialect(&source, ShellDialect::Zsh)
+        .parse()
+        .unwrap()
+        .file;
+    let doc = redirect_heredoc(&file.body[0].redirects[0]);
+    assert_eq!(doc.body.span.slice(&source), body);
+    assert_eq!(file.body[1].span.slice(&source), "echo after\n");
+}
+
+#[test]
+fn replayed_heredoc_delimiters_keep_their_quoting() {
+    for op in ["<<", "<<-"] {
+        for (marker, quoted) in [
+            ("true", false),
+            ("'true'", true),
+            ("\"true\"", true),
+            ("\\true", true),
+        ] {
+            let body = if quoted { "tr\\\nue\n" } else { "" };
+            let close = if quoted { "true" } else { "tr\\\nue" };
+            let source = format!(
+                "cat <<A {op}{marker} {op}{marker}\nA\n{body}{close}\n{body}{close}\necho after\n"
+            );
+            let file = Parser::with_dialect(&source, ShellDialect::Bash)
+                .parse()
+                .unwrap()
+                .file;
+            assert_eq!(file.body[0].redirects.len(), 3);
+            for redirect in &file.body[0].redirects[1..] {
+                let doc = redirect_heredoc(redirect);
+                assert_eq!(doc.delimiter.quoted, quoted, "{source:?}");
+                assert_eq!(doc.body.span.slice(&source), body);
+            }
+            assert_eq!(file.body[1].span.slice(&source), "echo after\n");
+        }
+    }
+}

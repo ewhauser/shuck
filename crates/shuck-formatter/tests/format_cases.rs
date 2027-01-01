@@ -3112,3 +3112,326 @@ bash_format_ast_cases! {
         "[ -d x ] &&\n  a |\n  b |\n  c\n"
         => "[ -d x ] &&\n\ta |\n\tb |\n\t\tc\n";
 }
+
+#[test]
+fn continued_heredoc_lines_do_not_add_closing_markers() {
+    for (source, expected) in [
+        (
+            "cat <<EOF\nfoo\\\nEOF\nEOF\necho after\n",
+            "cat <<EOF\nfoo\\\nEOF\nEOF\necho after\n",
+        ),
+        (
+            "cat <<EOF\nbody\nEO\\\nF\necho after\n",
+            "cat <<EOF\nbody\nEOF\necho after\n",
+        ),
+        (
+            "x=\"$(cat <<EOF\nbody\nEO\\\nF\n)\"\necho after\n",
+            "x=\"$(\n\tcat <<EOF\nbody\nEOF\n)\"\necho after\n",
+        ),
+    ] {
+        assert_eq!(
+            format_to_string(
+                source,
+                Some(Path::new("a.bash")),
+                &ShellFormatOptions::default()
+            ),
+            expected
+        );
+        assert_default_idempotent(source, "a.bash");
+    }
+}
+
+#[test]
+fn split_heredoc_body_lines_stay_inside_the_document() {
+    for (shell, suffix) in [("bash", " "), ("bash", "\t"), ("dash", ""), ("zsh", " ")] {
+        let source =
+            format!("#!/bin/{shell}\ncat <<EOF\nEO\\\nF{suffix}\necho inside\nEOF\necho after\n");
+        let path = Some(Path::new("fixture.sh"));
+        assert_eq!(
+            format_to_string(&source, path, &ShellFormatOptions::default()),
+            source
+        );
+        assert_default_idempotent(&source, "fixture.sh");
+    }
+}
+
+#[test]
+fn continued_heredoc_body_does_not_end_at_a_physical_marker() {
+    for source in [
+        "echo $(cat <<E\nx\\\nE\n)\nE\n)\necho after\n",
+        "v=\"$(cat <<E\nx\\\nE\n)\nE\n)\"\necho \"$v\"\n",
+        "v=(\"$(cat <<E\nx\\\nE\n)\nE\n)\")\necho after\n",
+        "echo $(cat <<E\nx\\\\\\\nE\n)\nE\n)\necho after\n",
+        "echo $(cat <<-E\n\tx\\\nE\n)\n\tE\n)\necho after\n",
+        "echo $(cat <<EF\nx\\\nEF\n)\nE\\\nF\n)\necho after\n",
+    ] {
+        assert_formats_file_stably(source, "test.bash", source);
+    }
+}
+
+#[test]
+fn quoted_substitutions_keep_continued_heredoc_lines_literal() {
+    for source in [
+        "echo \"x$(cat <<EF\nE\\\nF\n)\"\necho after\n",
+        "echo \"$(cat <<EF\nbody\nE\\\nF\n)y\"\necho after\n",
+        "echo \"x$(cat <<EF\nx\\\\\nEF\n)\"\necho after\n",
+        "echo \"x$(cat <<EF\nx\\ \nEF\n)\"\necho after\n",
+        "v=\"x$(cat <<EF\n  a\\\n b\nE\\\nF\n)y\"\necho \"$v\"\n",
+        "echo \"x$(cat <<E\nx\\\nE\n)\nE\n)y\"\necho after\n",
+        "echo $(echo \"x$(cat <<EF\nE\\\nF\n)\")\necho after\n",
+        "\":$(cat <<EF\nE\\\nF\n)\"\necho after\n",
+        "echo >\"x$(cat <<EF\nE\\\nF\n)\"\necho after\n",
+    ] {
+        assert_formats_file_stably(source, "test.bash", source);
+    }
+}
+
+#[test]
+fn continued_heredocs_allow_normal_formatting_around_the_substitution() {
+    for (source, expected) in [
+        (
+            "if true; then\n  echo  $(\n    cat <<E\nx\\\nE\n)\nE\n  )\nfi\necho   after\n",
+            "if true; then\n\techo $(\n    cat <<E\nx\\\nE\n)\nE\n  )\nfi\necho after\n",
+        ),
+        (
+            "echo  \"x$(cat <<EF\nE\\\nF \necho inside\nEF\n)y\"   $(echo   ok)\n",
+            "echo \"x$(cat <<EF\nE\\\nF \necho inside\nEF\n)y\" $(echo ok)\n",
+        ),
+        (
+            "echo $(cat <<E\nx\\\\\nE\n)\necho after\n",
+            "echo $(\n\tcat <<E\nx\\\\\nE\n)\necho after\n",
+        ),
+    ] {
+        assert_formats_file_stably(source, "test.bash", expected);
+        assert_source_and_ast_paths_match(
+            source,
+            Some(Path::new("test.bash")),
+            &ShellFormatOptions::default(),
+        );
+    }
+}
+
+#[test]
+fn bash_tab_stripped_heredocs_preserve_continued_body_bytes() {
+    let path = Some(Path::new("test.bash"));
+    for options in [
+        ShellFormatOptions::default(),
+        ShellFormatOptions::default()
+            .with_indent_style(IndentStyle::Space)
+            .with_indent_width(2),
+    ] {
+        for body in [
+            "foo\\\nEOF\n",
+            "\tfoo\\\nEOF\n",
+            "\tfoo\\\n\t\tEOF\n",
+            "foo\\\\\\\nEOF\n",
+        ] {
+            let source = format!("cat <<-EOF\n{body}EOF\necho after\n");
+            assert_unchanged_with_ast(&source, path, &options);
+        }
+    }
+}
+
+#[test]
+fn tab_stripped_heredocs_without_continuations_still_indent() {
+    for (file, marker, line) in [
+        ("test.bash", "EOF", "foo"),
+        ("test.bash", "EOF", "foo\\\\"),
+        ("test.bash", "'EOF'", "foo\\"),
+        ("test.sh", "EOF", "foo\\\\"),
+    ] {
+        let source = format!("cat <<-{marker}\n{line}\nEOF\necho after\n");
+        let expected = format!("cat <<-{marker}\n\t{line}\nEOF\necho after\n");
+        assert_formats_file_stably(&source, file, &expected);
+    }
+}
+
+#[test]
+fn quoted_heredoc_backslashes_do_not_prevent_block_indentation() {
+    for marker in ["'END'", "\\END"] {
+        let source = format!("x=\"$(cat <<{marker}\na \\\nb\nEND\n)\"\n");
+        let expected = format!("x=\"$(\n\tcat <<{marker}\na \\\nb\nEND\n)\"\n");
+        assert_formats_file_stably(&source, "script.bash", &expected);
+        assert_formats_file_stably(
+            &format!("echo \"x$(cat <<{marker}\na \\\nEND\n)y\"\n"),
+            "script.bash",
+            &format!("echo \"x$(\n\tcat <<{marker}\na \\\nEND\n)y\"\n"),
+        );
+    }
+}
+
+#[test]
+fn only_continued_lines_keep_their_tabs_in_a_mixed_body() {
+    assert_formats_file_stably(
+        "cat <<-END\nbefore\n\tfoo\\\n\t\tbar\nafter\nEND\n",
+        "test.bash",
+        "cat <<-END\n\tbefore\n\tfoo\\\n\t\tbar\n\tafter\nEND\n",
+    );
+}
+
+#[test]
+fn continued_body_does_not_expose_a_false_closer_in_other_shells() {
+    for shell in ["dash", "sh", "mksh", "zsh"] {
+        let source = format!("#!/bin/{shell}\ncat <<EOF\nfoo\\\nEOF\nEOF\necho after\n");
+        assert_formats_file_stably(&source, "test.sh", &source);
+    }
+}
+
+#[test]
+fn ordinary_heredoc_continuations_allow_structural_substitution_formatting() {
+    assert_formats_file_stably(
+        "value=\"$(cat <<END\nleft \\\nright\nEND\n)\"\n",
+        "test.bash",
+        "value=\"$(\n\tcat <<END\nleft \\\nright\nEND\n)\"\n",
+    );
+}
+
+#[test]
+fn quoted_heredoc_body_keeps_indented_marker_lines() {
+    for marker in ["'END'", "\"END\""] {
+        let source = format!("x=\"$(cat <<{marker}\na \\\n\tEND\ninside\nEND\n)\"\n");
+        assert_formats_file_stably(&source, "script.bash", &source);
+    }
+    assert_formats_file_stably(
+        "x=\"$(cat <<\\END\na \\\n\tEND\ninside\nEND\n)\"\n",
+        "script.bash",
+        "x=\"$(\n\tcat <<\\END\na \\\n\tEND\ninside\nEND\n)\"\n",
+    );
+}
+
+#[test]
+fn zsh_continued_heredoc_keeps_tabs_after_an_empty_prefix() {
+    let source = "#!/bin/zsh\ncat <<-true\n\\\n\ttr\\\nue\necho   OUT\ntrue\n";
+    // Only the separate echo line can take a new indentation tab.
+    let expected = "#!/bin/zsh\ncat <<-true\n\\\n\ttr\\\nue\n\techo   OUT\ntrue\n";
+    assert_formats_file_stably(source, "test.zsh", expected);
+}
+
+#[test]
+fn second_heredoc_closes_at_a_split_marker() {
+    assert_formats_file_stably(
+        "cat   <<A <<-true\nA\ntr\\\nue\necho   done\n",
+        "test.bash",
+        "cat <<A <<-true\nA\ntrue\necho done\n",
+    );
+}
+
+#[test]
+fn space_indent_does_not_add_data_to_quoted_tab_stripped_heredocs() {
+    let options = ShellFormatOptions::default()
+        .with_indent_style(IndentStyle::Space)
+        .with_indent_width(2);
+    let path = Some(Path::new("script.bash"));
+    for marker in ["'END'", "\"END\"", "\\END"] {
+        for body in ["a\\\n  b\n", "a\\\n\n  b\n"] {
+            for source in [
+                format!("echo \"x$(cat <<-{marker}\n{body}END\n)y\"\n"),
+                format!("x=$(cat <<-{marker}\n{body}END\n)\n"),
+            ] {
+                assert_unchanged_with_ast(&source, path, &options);
+                assert_idempotent(&source, path, &options);
+            }
+        }
+    }
+    for marker in ["'END'", "\"END\""] {
+        let source = format!("x=\"$(cat <<-{marker}\na \\\nb\nEND\n)\"\n");
+        assert_unchanged_with_ast(&source, path, &options);
+        assert_idempotent(&source, path, &options);
+    }
+}
+
+#[test]
+fn continued_substitution_preserves_queued_heredoc_bodies() {
+    for redirects in ["<<A <<B", "<<'A' <<'B'", "<<\"A\" <<\"B\""] {
+        let source = format!("x=\"$(cat {redirects}\na \\\nb\nA\nb\nB\n)\"\n");
+        assert_formats_file_stably(&source, "script.bash", &source);
+    }
+}
+
+#[test]
+fn substitution_indentation_preserves_heredoc_ranges_and_suffixes() {
+    let path = Some(Path::new("test.bash"));
+    for (source, width) in [
+        ("x=$(cat <<<x <<E\na\\\nb\nE\n)\n", 0),
+        ("x=$(cat <<<x <<'E'\na\\\nb\nE\n)\n", 0),
+        ("x=$(cat <<<x <<-'E'\na\\\nb\nE\n)\n", 2),
+        ("x=\"\\\n$(cat <<'E' #\na\\\nE\n)\"\n", 0),
+        ("x=\"\\\n$(cat <<'E' #\na\\\nE\n)tail\"\n", 0),
+        ("x=\"\\\n$(cat <<'E'\na\\\nE\n)\"\n", 0),
+        ("x=\"\\\n$(cat <<'E'\na\\\nE\n)tail\"\n", 0),
+        ("x=$(cat <<'E' \\\n;\na\\\n\tE\necho   IN\nE\n)\n", 0),
+        ("x=$(cat <<'E' \\\n  \\\n;\na\\\n  E\necho   IN\nE\n)\n", 0),
+        ("x=$(cat <<\\E \\\n  \\\n;\na\\\n\tE\necho   IN\nE\n)\n", 0),
+        ("x=$(cat <<'true';\na\\\n\ttrue\necho   IN\ntrue\n)\n", 0),
+        (
+            "x=$(cat <<'true'; echo ok\na\\\n\ttrue\necho   IN\ntrue\n)\n",
+            0,
+        ),
+        ("x=$(cat <<true\na\\\nb\n  true\necho   IN\ntrue\n)\n", 2),
+        ("x=$(cat <<true\na\\\nb\n    true\necho   IN\ntrue\n)\n", 4),
+        ("x=$(cat <<'E' #\na\\\n  b\nE\n)\n", 0),
+        ("x=$(cat <<E #\na\\\n  b\nE\n)\n", 0),
+    ] {
+        let mut options = ShellFormatOptions::default();
+        if width != 0 {
+            options = options
+                .with_indent_style(IndentStyle::Space)
+                .with_indent_width(width);
+        }
+        let once = format_to_string(source, path, &options);
+        let ranges = |text: &str| {
+            let parsed = parse_for_ast_format(text, path, &options);
+            let index = shuck_indexer::RegionIndex::with_source_layout_indexes(text, &parsed.file);
+            let [doc] = index.heredocs() else {
+                panic!("expected one heredoc in {text:?}");
+            };
+            usize::from(doc.body_range.start())..usize::from(doc.body_range.end())
+        };
+        let before = ranges(source);
+        let after = ranges(&once);
+        assert_eq!(&source[before.clone()], &once[after.clone()], "{source:?}");
+        assert_eq!(&source[before.end..], &once[after.end..], "{source:?}");
+        assert_eq!(format_to_string(&once, path, &options), once);
+        assert_source_and_ast_paths_match(source, path, &options);
+    }
+}
+
+#[test]
+fn complex_substitutions_preserve_continued_heredocs_and_suffixes() {
+    let path = Some(Path::new("test.bash"));
+    for options in [
+        ShellFormatOptions::default(),
+        ShellFormatOptions::default()
+            .with_indent_style(IndentStyle::Space)
+            .with_indent_width(2),
+    ] {
+        for source in [
+            "x=\"$(cat <<'E'\na\\\nE\n)a\\\nb\"\n",
+            "x=\"$(cat <<'E'\na\\\nE\n)\\\ntail\"\n",
+            "x=\"$(cat <<'E'\na\\\nE\n)\\\"tail\"\n",
+            "echo \"$(cat <<'E'\na\\\nE\n)\\\n\"\n",
+            "echo \"$(cat <<'E'\na\\\nE\n)\\\"\"\n",
+            "echo \"前$(cat <<'E'\na\\\nE\n)\\\n尾\"\n",
+            "x=\"\\\"前$(cat <<'E'\na\\\nE\n)尾\"\n",
+            "v=$(cat <<A <<E\\\n\\$D\nA\nbody\nE$D\n)\nx\n",
+            "v=$(cat <<A <<A <<-E\\\n\\$D\nA\nA\nbody\nE$D\n)\nx\n",
+            "x=($(cat <<A <<'E'\nA\na\\\nE\n))\n",
+            "x=(\"$(cat <<'A' <<B <<\"E\"\nA\nb\nB\na\\\n  b\nE\n)tail\" next)\n",
+            "x=$(echo $(cat <<'E'\na\\\n  b\nE\n))\n",
+            "x=\"$(echo $(cat <<E\na\\\n  b\nE\n))tail\"\n",
+            "x=$(cat <<''\na\\\n\n)\n",
+            "x=\"$(cat <<\"\"\na\\\n\n)tail\"\n",
+            "x=$(cat <<<\"<<\" <<-'E'\na\\\nE\n)\n",
+            "x=$(cat <<<\"<<\" <<E\na\\\n  b\nE\n)\n",
+            "x=$(cat <<'E'\na\\\n  b\nE\n#\n)\n",
+            "x=$(cat <<E\na\\\n  b\nE\n#\n)\n",
+            "x=\"$(cat <<'E'\na\\\n  b\nE\necho next # tail\n)end\"\n",
+            "x=$(cat <<E\na\\\n  b\nE\necho next # tail\n)\n",
+        ] {
+            let once = format_to_string(source, path, &options);
+            assert_eq!(once.as_bytes(), source.as_bytes(), "{source:?}");
+            assert_source_and_ast_paths_match(&once, path, &options);
+            assert_idempotent(&once, path, &options);
+        }
+    }
+}

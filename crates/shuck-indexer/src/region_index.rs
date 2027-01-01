@@ -199,6 +199,16 @@ impl RegionIndex {
         &self.heredocs
     }
 
+    /// Whether this exact body belongs to a quoted delimiter. An enclosing
+    /// double-quoted substitution does not by itself quote the delimiter.
+    pub fn is_quoted_heredoc(&self, body: TextRange) -> bool {
+        self.quoted_heredocs
+            .binary_search_by_key(&(body.start(), body.end()), |range| {
+                (range.start(), range.end())
+            })
+            .is_ok()
+    }
+
     /// Return indexed heredoc metadata in source order.
     ///
     /// This formatter-oriented metadata is only retained when source-layout
@@ -1395,14 +1405,28 @@ fn heredoc_closing_marker_range(heredoc: &Heredoc, source: &str) -> Option<TextR
     {
         start += 1;
     }
-    let line_end = source[start..]
-        .find(['\n', '\r'])
-        .map_or(source.len(), |offset| start + offset);
-    let line = source.get(start..line_end)?;
-    (line.trim_start_matches('\t') == heredoc.delimiter.cooked.as_str()).then_some(TextRange::new(
-        TextSize::new(start as u32),
-        TextSize::new(line_end as u32),
-    ))
+    // Match the cooked marker while keeping the full physical range for edits.
+    let mut remaining = heredoc.delimiter.cooked.as_str();
+    let mut offset = start;
+    loop {
+        let rest = source.get(offset..)?;
+        let end = offset + rest.find(['\n', '\r']).unwrap_or(rest.len());
+        let mut line = &source[offset..end];
+        if heredoc.delimiter.strip_tabs && remaining == heredoc.delimiter.cooked.as_str() {
+            line = line.trim_start_matches('\t');
+        }
+        if line == remaining {
+            return Some(TextRange::new(
+                TextSize::new(start as u32),
+                TextSize::new(end as u32),
+            ));
+        }
+        if heredoc.delimiter.quoted || source.as_bytes().get(end) != Some(&b'\n') {
+            return None;
+        }
+        remaining = remaining.strip_prefix(line.strip_suffix('\\')?)?;
+        offset = end + 1;
+    }
 }
 
 fn contains(range: TextRange, offset: TextSize) -> bool {
@@ -1756,6 +1780,19 @@ mod tests {
             regions.heredoc_closing_marker_range(body_range),
             Some(close_range)
         );
+    }
+
+    #[test]
+    fn split_heredoc_marker_range_covers_all_physical_lines() {
+        for marker in ["EO\\\nF", "\tE\\\nO\\\nF"] {
+            let source = format!("cat <<-EOF\nbody\n{marker}\necho x\n");
+            let index = regions_with_source_layout_indexes(&source);
+            let range = index.heredocs()[0].closing_marker_range.unwrap();
+            assert_eq!(
+                &source[usize::from(range.start())..usize::from(range.end())],
+                marker
+            );
+        }
     }
 
     #[test]

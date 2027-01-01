@@ -80,17 +80,20 @@ pub(crate) fn slice_span(source: &str, span: Option<Span>) -> &str {
         .unwrap_or("")
 }
 
-pub(crate) fn extend_heredoc_body_span(span: Span, source: &str) -> Span {
+pub(crate) fn extend_heredoc_body_span(span: Span, source: &str, expands_body: bool) -> Span {
     // Recovered parses can leave heredoc spans past the end of the source;
     // clamp instead of slicing out of bounds.
     let start = span.start.offset();
     let mut end = span.end.offset().max(start);
+    // Include every physical line of a continued closing marker.
+    let mut escaped = false;
     while end < source.len() {
         let byte = source.as_bytes()[end];
         end += 1;
-        if byte == b'\n' {
+        if byte == b'\n' && !escaped {
             break;
         }
+        escaped = expands_body && byte == b'\\' && !escaped;
     }
     let Some(body) = source.get(start..end) else {
         return span;
@@ -111,9 +114,9 @@ mod tests {
         let at = |offset: usize| Position::new().advanced_by(&"x".repeat(offset));
 
         let span = Span::from_positions(at(8), at(source.len() + 5));
-        assert_eq!(extend_heredoc_body_span(span, source), span);
+        assert_eq!(extend_heredoc_body_span(span, source, true), span);
 
         let span = Span::from_positions(at(source.len() + 1), at(source.len() + 1));
-        assert_eq!(extend_heredoc_body_span(span, source), span);
+        assert_eq!(extend_heredoc_body_span(span, source, true), span);
     }
 }

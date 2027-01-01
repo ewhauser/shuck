@@ -734,6 +734,7 @@ impl<'a> PositionMap<'a> {
 /// constructors when dialect or zsh option state matters.
 #[derive(Clone)]
 pub struct Lexer<'a> {
+    heredoc_dialect: ShellDialect,
     input: &'a str,
     /// Current byte offset in the input/reinjected stream.
     offset: usize,
@@ -769,7 +770,7 @@ mod substitutions;
 mod tokens;
 mod word;
 
-pub(super) use heredoc::heredoc_line_matches_delimiter;
+use heredoc::HeredocMatcher;
 pub(super) use substitutions::{
     line_has_unclosed_double_paren, scan_command_substitution_body_len,
     scan_command_substitution_body_len_inner,

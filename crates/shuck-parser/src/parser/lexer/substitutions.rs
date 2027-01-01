@@ -1,5 +1,10 @@
 use super::*;
 
+struct SubstitutionDelimiter {
+    cooked: String,
+    quoted: bool,
+}
+
 impl<'a> Lexer<'a> {
     pub(in crate::parser) fn read_arithmetic_expansion_into(
         &mut self,
@@ -292,10 +297,10 @@ impl<'a> Lexer<'a> {
         *word_started_at_command_start = false;
     }
 
-    pub(in crate::parser) fn read_command_subst_heredoc_delimiter_into(
+    fn read_command_subst_heredoc_delimiter_into(
         &mut self,
         content: &mut Option<String>,
-    ) -> Option<String> {
+    ) -> Option<SubstitutionDelimiter> {
         while let Some(ch) = self.peek_char() {
             if !matches!(ch, ' ' | '\t') {
                 break;
@@ -305,6 +310,7 @@ impl<'a> Lexer<'a> {
         }
 
         let mut cooked = String::new();
+        let mut quoted = false;
         let mut in_single = false;
         let mut in_double = false;
         let mut escaped = false;
@@ -327,6 +333,7 @@ impl<'a> Lexer<'a> {
                 continue;
             }
 
+            quoted |= matches!(ch, '\'' | '"') || (ch == '\\' && self.peek_char() != Some('\n'));
             match ch {
                 '\\' if !in_single => escaped = true,
                 '\'' if !in_double => in_single = !in_single,
@@ -335,7 +342,7 @@ impl<'a> Lexer<'a> {
             }
         }
 
-        saw_any.then_some(cooked)
+        saw_any.then_some(SubstitutionDelimiter { cooked, quoted })
     }
 
     pub(in crate::parser) fn read_command_subst_backtick_segment_into(
@@ -360,12 +367,18 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    pub(in crate::parser) fn read_command_subst_pending_heredoc_into(
+    fn read_command_subst_pending_heredoc_into(
         &mut self,
         content: &mut Option<String>,
-        delimiter: &str,
+        delimiter: &SubstitutionDelimiter,
         strip_tabs: bool,
     ) -> bool {
+        let mut matcher = HeredocMatcher::new(
+            self.heredoc_dialect,
+            &delimiter.cooked,
+            strip_tabs,
+            delimiter.quoted,
+        );
         loop {
             let mut line = String::new();
             let mut saw_newline = false;
@@ -384,7 +397,7 @@ impl<'a> Lexer<'a> {
                 Self::push_capture_char(content, '\n');
             }
 
-            if heredoc_line_matches_delimiter(&line, delimiter, strip_tabs) || !saw_newline {
+            if matcher.matches(&line, saw_newline) || !saw_newline {
                 return true;
             }
         }
@@ -416,7 +429,7 @@ impl<'a> Lexer<'a> {
         }
 
         let mut depth = 1;
-        let mut pending_heredocs = SmallVec::<[(String, bool); 2]>::new();
+        let mut pending_heredocs = SmallVec::<[(SubstitutionDelimiter, bool); 2]>::new();
         let mut pending_case_headers = 0usize;
         let mut case_clause_depths = SmallVec::<[usize; 4]>::new();
         let mut current_word = String::with_capacity(16);
@@ -1138,6 +1151,7 @@ fn heredoc_delimiter_is_terminator(
 }
 
 fn scan_double_quoted_command_substitution_segment(
+    dialect: ShellDialect,
     input: &str,
     mut index: usize,
     subst_depth: usize,
@@ -1153,6 +1167,7 @@ fn scan_double_quoted_command_substitution_segment(
             }
             '$' if input[next_index..].starts_with('{') => {
                 let consumed = scan_command_subst_parameter_expansion_len(
+                    dialect,
                     &input[next_index + '{'.len_utf8()..],
                     subst_depth,
                     0,
@@ -1163,6 +1178,7 @@ fn scan_double_quoted_command_substitution_segment(
                 && !input[next_index + '('.len_utf8()..].starts_with('(') =>
             {
                 let consumed = scan_command_substitution_body_len_inner(
+                    dialect,
                     &input[next_index + '('.len_utf8()..],
                     subst_depth + 1,
                 )?;
@@ -1176,12 +1192,13 @@ fn scan_double_quoted_command_substitution_segment(
 }
 
 fn scan_command_subst_parameter_expansion_len(
+    dialect: ShellDialect,
     input: &str,
     subst_depth: usize,
     parameter_depth: usize,
 ) -> Option<usize> {
     if parameter_depth >= MAX_PARAMETER_EXPANSION_SCAN_DEPTH {
-        return scan_command_subst_parameter_expansion_len_balanced(input, subst_depth);
+        return scan_command_subst_parameter_expansion_len_balanced(dialect, input, subst_depth);
     }
 
     let mut index = 0usize;
@@ -1205,6 +1222,7 @@ fn scan_command_subst_parameter_expansion_len(
         if !in_single && !in_ansi_c_single && !in_backtick && !was_escaped && ch == '$' {
             if input[next_index..].starts_with('{')
                 && let Some(consumed) = scan_command_subst_parameter_expansion_len(
+                    dialect,
                     &input[next_index + '{'.len_utf8()..],
                     subst_depth,
                     parameter_depth + 1,
@@ -1218,6 +1236,7 @@ fn scan_command_subst_parameter_expansion_len(
             if input[next_index..].starts_with('(')
                 && !input[next_index + '('.len_utf8()..].starts_with('(')
                 && let Some(consumed) = scan_command_substitution_body_len_inner(
+                    dialect,
                     &input[next_index + '('.len_utf8()..],
                     subst_depth + 1,
                 )
@@ -1236,6 +1255,7 @@ fn scan_command_subst_parameter_expansion_len(
             && matches!(ch, '<' | '>')
             && input[next_index..].starts_with('(')
             && let Some(consumed) = scan_command_substitution_body_len_inner(
+                dialect,
                 &input[next_index + '('.len_utf8()..],
                 subst_depth + 1,
             )
@@ -1285,6 +1305,7 @@ fn scan_command_subst_parameter_expansion_len(
 }
 
 fn scan_command_subst_parameter_expansion_len_balanced(
+    dialect: ShellDialect,
     input: &str,
     subst_depth: usize,
 ) -> Option<usize> {
@@ -1318,6 +1339,7 @@ fn scan_command_subst_parameter_expansion_len_balanced(
             if input[next_index..].starts_with('(')
                 && !input[next_index + '('.len_utf8()..].starts_with('(')
                 && let Some(consumed) = scan_command_substitution_body_len_inner(
+                    dialect,
                     &input[next_index + '('.len_utf8()..],
                     subst_depth + 1,
                 )
@@ -1336,6 +1358,7 @@ fn scan_command_subst_parameter_expansion_len_balanced(
             && matches!(ch, '<' | '>')
             && input[next_index..].starts_with('(')
             && let Some(consumed) = scan_command_substitution_body_len_inner(
+                dialect,
                 &input[next_index + '('.len_utf8()..],
                 subst_depth + 1,
             )
@@ -1387,7 +1410,10 @@ fn scan_command_subst_parameter_expansion_len_balanced(
     None
 }
 
-fn scan_command_subst_heredoc_delimiter(input: &str, mut index: usize) -> Option<(usize, String)> {
+fn scan_command_subst_heredoc_delimiter(
+    input: &str,
+    mut index: usize,
+) -> Option<(usize, SubstitutionDelimiter)> {
     while let Some((ch, next_index)) = next_char_boundary(input, index) {
         if !matches!(ch, ' ' | '\t') {
             break;
@@ -1397,6 +1423,7 @@ fn scan_command_subst_heredoc_delimiter(input: &str, mut index: usize) -> Option
 
     let start = index;
     let mut cooked = String::new();
+    let mut quoted = false;
     let mut in_single = false;
     let mut in_double = false;
     let mut escaped = false;
@@ -1415,6 +1442,7 @@ fn scan_command_subst_heredoc_delimiter(input: &str, mut index: usize) -> Option
             continue;
         }
 
+        quoted |= matches!(ch, '\'' | '"') || (ch == '\\' && !input[index..].starts_with('\n'));
         match ch {
             '\\' if !in_single => escaped = true,
             '\'' if !in_double => in_single = !in_single,
@@ -1423,15 +1451,17 @@ fn scan_command_subst_heredoc_delimiter(input: &str, mut index: usize) -> Option
         }
     }
 
-    (index > start).then_some((index, cooked))
+    (index > start).then_some((index, SubstitutionDelimiter { cooked, quoted }))
 }
 
 fn skip_command_subst_pending_heredoc(
+    dialect: ShellDialect,
     input: &str,
     mut index: usize,
-    delimiter: &str,
+    delimiter: &SubstitutionDelimiter,
     strip_tabs: bool,
 ) -> usize {
+    let mut matcher = HeredocMatcher::new(dialect, &delimiter.cooked, strip_tabs, delimiter.quoted);
     while index <= input.len() {
         let rest = &input[index..];
         let line_len = rest.find('\n').unwrap_or(rest.len());
@@ -1443,7 +1473,7 @@ fn skip_command_subst_pending_heredoc(
             index += '\n'.len_utf8();
         }
 
-        if heredoc_line_matches_delimiter(line, delimiter, strip_tabs) || !has_newline {
+        if matcher.matches(line, has_newline) || !has_newline {
             return index;
         }
     }
@@ -1523,6 +1553,7 @@ fn flush_scanned_command_subst_keyword(
 }
 
 pub(in crate::parser) fn scan_command_substitution_body_len_inner(
+    dialect: ShellDialect,
     input: &str,
     subst_depth: usize,
 ) -> Option<usize> {
@@ -1532,7 +1563,7 @@ pub(in crate::parser) fn scan_command_substitution_body_len_inner(
 
     let mut index = 0usize;
     let mut depth = 1;
-    let mut pending_heredocs = SmallVec::<[(String, bool); 2]>::new();
+    let mut pending_heredocs = SmallVec::<[(SubstitutionDelimiter, bool); 2]>::new();
     let mut pending_case_headers = 0usize;
     let mut case_clause_depths = SmallVec::<[usize; 4]>::new();
     let mut current_word = String::with_capacity(16);
@@ -1560,7 +1591,7 @@ pub(in crate::parser) fn scan_command_substitution_body_len_inner(
                     if comment_ch == '\n' {
                         for (delimiter, strip_tabs) in pending_heredocs.drain(..) {
                             index = skip_command_subst_pending_heredoc(
-                                input, index, &delimiter, strip_tabs,
+                                dialect, input, index, &delimiter, strip_tabs,
                             );
                         }
                         at_command_start = true;
@@ -1620,6 +1651,7 @@ pub(in crate::parser) fn scan_command_substitution_body_len_inner(
                     expecting_redirection_target = false;
                 }
                 index = scan_double_quoted_command_substitution_segment(
+                    dialect,
                     input,
                     next_index,
                     subst_depth,
@@ -1784,8 +1816,9 @@ pub(in crate::parser) fn scan_command_substitution_body_len_inner(
                 );
                 index = next_index;
                 for (delimiter, strip_tabs) in pending_heredocs.drain(..) {
-                    index =
-                        skip_command_subst_pending_heredoc(input, index, &delimiter, strip_tabs);
+                    index = skip_command_subst_pending_heredoc(
+                        dialect, input, index, &delimiter, strip_tabs,
+                    );
                 }
                 at_command_start = true;
                 expecting_redirection_target = false;
@@ -1803,6 +1836,7 @@ pub(in crate::parser) fn scan_command_substitution_body_len_inner(
                     expecting_redirection_target = false;
                 }
                 let consumed = scan_command_subst_parameter_expansion_len(
+                    dialect,
                     &input[next_index + '{'.len_utf8()..],
                     subst_depth,
                     0,
@@ -1829,6 +1863,7 @@ pub(in crate::parser) fn scan_command_substitution_body_len_inner(
                     expecting_redirection_target = false;
                 }
                 let consumed = scan_command_substitution_body_len_inner(
+                    dialect,
                     &input[next_index + '('.len_utf8()..],
                     subst_depth + 1,
                 )?;
@@ -1880,6 +1915,9 @@ pub(in crate::parser) fn scan_command_substitution_body_len_inner(
     None
 }
 
-pub(in crate::parser) fn scan_command_substitution_body_len(input: &str) -> Option<usize> {
-    scan_command_substitution_body_len_inner(input, 0)
+pub(in crate::parser) fn scan_command_substitution_body_len(
+    dialect: ShellDialect,
+    input: &str,
+) -> Option<usize> {
+    scan_command_substitution_body_len_inner(dialect, input, 0)
 }

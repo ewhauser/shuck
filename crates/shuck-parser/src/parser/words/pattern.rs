@@ -625,7 +625,7 @@ impl<'a> Parser<'a> {
 
             if ch == '$'
                 && !in_single
-                && let Some(end) = Self::scan_raw_dollar_paren_substitution_end(inner, index)
+                && let Some(end) = self.scan_raw_dollar_paren_substitution_end(inner, index)
             {
                 index = end;
                 continue;

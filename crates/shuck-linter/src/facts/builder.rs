@@ -892,7 +892,7 @@ impl<'a, 'analysis> LinterFactsBuilder<'a, 'analysis> {
             &arithmetic_only_suppressed_subscript_spans,
         );
         let heredoc_summary =
-            build_heredoc_fact_summary(&commands, locator, self.file.span.end.offset());
+            build_heredoc_fact_summary(&commands, locator, self.file.span.end.offset(), self.shell);
         let plus_equals_assignment_spans = build_plus_equals_assignment_spans(&commands);
         let literal_brace_spans = build_literal_brace_spans(
             &word_nodes,

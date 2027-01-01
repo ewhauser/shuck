@@ -483,6 +483,13 @@ impl<'a> Parser<'a> {
         let token = self.current_token.as_ref()?;
         let raw_text = token.word_string()?;
         let text_had_escape_markers = raw_text.contains('\x00');
+        // Re-decoding a replayed word from its source span can restore a removed
+        // continuation. Keep the lexer's text when all expansion signs are escaped.
+        let only_escaped_expansions = continued
+            && text_had_escape_markers
+            && raw_text
+                .match_indices(['$', '`'])
+                .all(|(i, _)| raw_text[..i].ends_with('\0'));
         let text = if text_had_escape_markers {
             raw_text.replace('\x00', "")
         } else {
@@ -492,10 +499,10 @@ impl<'a> Parser<'a> {
         match token.kind {
             TokenKind::LiteralWord => Some((text, true)),
             TokenKind::QuotedWord if !Self::word_text_needs_parse(&text) => Some((text, true)),
-            TokenKind::Word if !Self::word_text_needs_parse(&text) => Some((
-                text,
-                text_had_escape_markers || (!continued && token.flags.has_cooked_text()),
-            )),
+            // Replayed heredoc tails own their text even for unquoted words.
+            TokenKind::Word if only_escaped_expansions || !Self::word_text_needs_parse(&text) => {
+                Some((text, text_had_escape_markers))
+            }
             _ => None,
         }
     }

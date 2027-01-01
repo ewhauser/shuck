@@ -1,6 +1,6 @@
-use rustc_hash::FxHashMap as HashMap;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
-use shuck_ast::Span;
+use shuck_ast::{Span, TextRange};
 
 use super::FactSpan;
 
@@ -8,12 +8,13 @@ use super::FactSpan;
 pub(super) struct LayoutFacts {
     pub(super) statements: HashMap<FactSpan, StmtFacts>,
     pub(super) words: HashMap<FactSpan, WordFacts>,
+    pub(super) bodies_with_continued_delimiters: HashSet<TextRange>,
 }
 
 impl LayoutFacts {
     #[cfg(feature = "benchmarking")]
     pub(super) fn len(&self) -> usize {
-        self.statements.len() + self.words.len()
+        self.statements.len() + self.words.len() + self.bodies_with_continued_delimiters.len()
     }
 }
 

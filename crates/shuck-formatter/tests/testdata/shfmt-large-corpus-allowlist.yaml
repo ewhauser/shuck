@@ -960,6 +960,12 @@ entries:
     end_line: 39
   diff_hash: 476664dd9b5bc308ad2fc9663459dd0ba43635890d38d140b15796770729b5a7
   reason: Known formatter difference from the shfmt oracle at this corpus snapshot.
+- path_suffix: docker-library__official-images__test__tests__ruby-native-extension__run.sh
+  hunks:
+  - start_line: 21
+    end_line: 30
+  diff_hash: efe8f7bc9078ef034253396d71ed7217d4e40ab1dee69991fe280b68b6527925
+  reason: Retain five tabs in each continued RUN argument. Four would change the generated Dockerfile.
 - path_suffix: docker-mailserver__docker-mailserver__target__bin__listmailuser
   hunks:
   - start_line: 96
@@ -1996,6 +2002,12 @@ entries:
     end_line: 98
   diff_hash: 39c44bf57501e64e7e764430fe3c5fcc484e5371a10c50578e4782f0d8e05578
   reason: Known formatter difference from the shfmt oracle at this corpus snapshot.
+- path_suffix: termux__termux-packages__disabled-packages__python3.11__build.sh
+  hunks:
+  - start_line: 106
+    end_line: 114
+  diff_hash: 5862463eaecc23227076a8e4c5021e1c8620e9daab5065f77a90aba9973a98e9
+  reason: Keep the one literal tab on the continued pip test lines in the Python 3.11 post-install script.
 - path_suffix: termux__termux-packages__packages__aalib__build.sh
   hunks:
   - start_line: 18
@@ -2008,6 +2020,20 @@ entries:
     end_line: 175
   diff_hash: 1370536e1ebb75d3bff267ffd2ae305b677161729023795111bb17f369c63663
   reason: Known formatter difference from the shfmt oracle at this corpus snapshot.
+- path_suffix: termux__termux-packages__packages__docbook-xml__build.sh
+  hunks:
+  - start_line: 116
+    end_line: 148
+  diff_hash: e575cb740c0f1f364e67242f74d00c998d92199402ef3278b4ca580ee4053fac
+  reason: Preserve the source tab counts on continued XML catalog arguments in both package scripts.
+- path_suffix: termux__termux-packages__packages__docbook-xsl__build.sh
+  hunks:
+  - start_line: 64
+    end_line: 86
+  - start_line: 89
+    end_line: 96
+  diff_hash: 1e9e1718ddec0579e784f2f1929629509ea4dbed6d3cf6013bf5b7c069e48832
+  reason: The continued XSL catalog arguments contain literal tabs. Reindenting adds a byte per continuation.
 - path_suffix: termux__termux-packages__packages__dotnet10.0__build.sh
   hunks:
   - start_line: 124
@@ -2026,12 +2052,30 @@ entries:
     end_line: 132
   diff_hash: e5846db27251492e108cfa641d95086a2691abdb90fa56c4ddf779970a23ab9c
   reason: Known formatter difference from the shfmt oracle at this corpus snapshot.
+- path_suffix: termux__termux-packages__packages__dufs__build.sh
+  hunks:
+  - start_line: 27
+    end_line: 37
+  diff_hash: 71f2dc1c52afd041df15347e0668bd38a245c0d5d8b41e551915565702ec19cb
+  reason: Keep two tabs before the continued dufs completion arguments. A third changes the generated script.
+- path_suffix: termux__termux-packages__packages__dx__build.sh
+  hunks:
+  - start_line: 20
+    end_line: 40
+  diff_hash: 23debed8a80f39318a77df63f40b3005fa9087f5e1f18d94b13b2ae6c884b6b2
+  reason: Keep two literal tabs in the continued VM arguments of both dx wrappers.
 - path_suffix: termux__termux-packages__packages__glulxe__build.sh
   hunks:
   - start_line: 5
     end_line: 12
   diff_hash: c2d9f1488b4e125215f4011336333648831a553386a19a675b34bc3b9b69d5c4
   reason: Known formatter difference from the shfmt oracle at this corpus snapshot.
+- path_suffix: termux__termux-packages__packages__gum__build.sh
+  hunks:
+  - start_line: 37
+    end_line: 52
+  diff_hash: 75ce985d97bc653358130940b7330aef73ceaabfe04b7b8eeb9da98410e725ad
+  reason: Retain two tabs on each continued gum completion line in the generated post-install script.
 - path_suffix: termux__termux-packages__packages__hilbish__build.sh
   hunks:
   - start_line: 4
@@ -2044,6 +2088,12 @@ entries:
     end_line: 34
   diff_hash: e6fb3adcea9d49f753344fef715ad72c9349c82c49070ed047f0f3d156b4441d
   reason: Known formatter difference from the shfmt oracle at this corpus snapshot.
+- path_suffix: termux__termux-packages__packages__miniserve__build.sh
+  hunks:
+  - start_line: 28
+    end_line: 41
+  diff_hash: 30738eb3e6b9ef53a243dd886cbbce77f4ad6eaa062ab81b52c3a9ddf5210c70
+  reason: Preserve two tabs in the continued miniserve commands that generate completions and the manual.
 - path_suffix: termux__termux-packages__packages__ncdu2__build.sh
   hunks:
   - start_line: 31
@@ -2086,6 +2136,12 @@ entries:
     end_line: 33
   diff_hash: 9c722956fb61e71ed8fea688e4fa24d8e205b9cc98ab7a29877b513b9b11dc83
   reason: Known formatter difference from the shfmt oracle at this corpus snapshot.
+- path_suffix: termux__termux-packages__packages__python__build.sh
+  hunks:
+  - start_line: 164
+    end_line: 172
+  diff_hash: def12ef456123b56f909ec0dd6e7582cd99f457119e71877db2c9b40b5607800
+  reason: Keep one tab on each continuation of the pip condition in the generated Python installer.
 - path_suffix: termux__termux-packages__packages__rabbitmq-server__build.sh
   hunks:
   - start_line: 22
@@ -2098,6 +2154,12 @@ entries:
     end_line: 145
   diff_hash: 1451cf8a3779c8c3b47209019c0853718acabc43d99d768b81ab378dd516edb1
   reason: Known formatter difference from the shfmt oracle at this corpus snapshot.
+- path_suffix: termux__termux-packages__packages__tinygo__build.sh
+  hunks:
+  - start_line: 205
+    end_line: 214
+  diff_hash: 0e8e52a7249af7bba65b6cc0a783bc5582ecd7dfcf46e76e43aa230dad22f48b
+  reason: Preserve one tab per continued line of the llvm-config pipeline instead of inserting a second.
 - path_suffix: termux__termux-packages__packages__zsh__build.sh
   hunks:
   - start_line: 82
@@ -2121,11 +2183,9 @@ entries:
 - path_suffix: termux__termux-packages__scripts__build__setup__termux_setup_gir.sh
   hunks:
   - start_line: 66
-    end_line: 79
-  - start_line: 85
-    end_line: 91
-  diff_hash: a07f2ed36d791b846efa94cb8627740f59525a5a26c330d5a8edf1a16aa2f8c3
-  reason: Known formatter difference from the shfmt oracle at this corpus snapshot.
+    end_line: 72
+  diff_hash: ea529233e25f21aa46c6436e3117750918f6c3149642e609cd4d92bc7e522442
+  reason: Only the existing scanner indentation difference remains. The compiler and Vala continuations now retain five tabs instead of nine or ten.
 - path_suffix: termux__termux-packages__scripts__build__setup__termux_setup_ldc.sh
   hunks:
   - start_line: 46
@@ -2136,8 +2196,8 @@ entries:
   hunks:
   - start_line: 33
     end_line: 51
-  diff_hash: 4f6c895a7f5b70b3c9d892d61069b5a3ebd9fb5a9a7b89aac9959704d2007bd4
-  reason: Known formatter difference from the shfmt oracle at this corpus snapshot.
+  diff_hash: c288f9edc3a40f13ef4088c5a1b787103e1cf83fd0b4e263c2822edd5c997ca4
+  reason: Keep four tabs before continued compiler flags in both wrappers. A fifth becomes literal data.
 - path_suffix: termux__termux-packages__scripts__build__termux_download.sh
   hunks:
   - start_line: 36
@@ -2242,6 +2302,18 @@ entries:
     end_line: 366
   diff_hash: fc2670f514b2e7b8afc908482ba9500ba6d1a62625b898d350f87a2a53ef8d28
   reason: Known formatter difference from the shfmt oracle at this corpus snapshot.
+- path_suffix: termux__termux-packages__x11-packages__fcitx5-gtk-common__fcitx5-gtk2.subpackage.sh
+  hunks:
+  - start_line: 5
+    end_line: 16
+  diff_hash: 6bcad2764157cb03a4b7f260eac6823b148e8550ff50a9e8c12a7ad80e00f22c
+  reason: Preserve two tabs on the continued GTK 2 input module commands during install and removal.
+- path_suffix: termux__termux-packages__x11-packages__fcitx5-gtk-common__fcitx5-gtk3.subpackage.sh
+  hunks:
+  - start_line: 5
+    end_line: 16
+  diff_hash: 181d60dcbb9f13b6bd6cf744b588b0b09c0fb53062f5ce3d5fd8a034b8a22f95
+  reason: Preserve two tabs on the continued GTK 3 input module commands during install and removal.
 - path_suffix: termux__termux-packages__x11-packages__gimp__build.sh
   hunks:
   - start_line: 80
@@ -2304,6 +2376,14 @@ entries:
     end_line: 133
   diff_hash: 0ea6a1359f4c374090be5a6037fcd2f28b3eea28a25be1afbf1319ec09cb7785
   reason: Known formatter difference from the shfmt oracle at this corpus snapshot.
+- path_suffix: tmux-plugins__tpm__tests__test_plugin_installation_legacy.sh
+  hunks:
+  - start_line: 30
+    end_line: 38
+  - start_line: 75
+    end_line: 83
+  diff_hash: ff6ca7ba39ac160ce498ce0a93567633601a9b57a5e44c9c0f7dc4913671d122
+  reason: Keep the original tabs in both continued plugin lists. An added tab changes the quoted value.
 - path_suffix: v1s1t0r1sh3r3__airgeddon__airgeddon.sh
   hunks:
   - start_line: 82

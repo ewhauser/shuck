@@ -1,5 +1,9 @@
 use super::*;
 
+fn scan_command_substitution_body_len(input: &str) -> Option<usize> {
+    super::scan_command_substitution_body_len(ShellDialect::Bash, input)
+}
+
 fn token_text(token: &LexedToken<'_>, source: &str) -> Option<String> {
     match token.kind {
         kind if kind.is_word_like() => token.word_string(),

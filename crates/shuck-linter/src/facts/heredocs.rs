@@ -5,6 +5,7 @@ pub(crate) fn build_heredoc_fact_summary(
     commands: &[CommandFact<'_>],
     locator: Locator<'_>,
     file_end: usize,
+    shell: ShellDialect,
 ) -> HeredocFactSummary {
     let source = locator.source();
     let mut summary = HeredocFactSummary::default();
@@ -37,7 +38,11 @@ pub(crate) fn build_heredoc_fact_summary(
                 continue;
             };
             let reaches_file_end = heredoc.body.span.end.offset() == file_end;
-            if reaches_file_end {
+            if reaches_file_end
+                || (matches!(shell, ShellDialect::Sh | ShellDialect::Dash)
+                    && !heredoc.delimiter.quoted
+                    && missing_physical_closer(heredoc, source))
+            {
                 summary.heredoc_missing_end_spans.push(redirect.span);
             }
 
@@ -90,6 +95,34 @@ pub(crate) fn build_heredoc_fact_summary(
     }
 
     summary
+}
+
+// The linter uses the Bash grammar for sh and dash. If Bash closed on
+// a split marker, look for a later physical marker before reporting C138.
+fn missing_physical_closer(doc: &shuck_ast::Heredoc, source: &str) -> bool {
+    let Some(rest) = source.get(doc.body.span.end.offset()..) else {
+        return false;
+    };
+    let rest = rest.trim_start_matches("\\\n");
+    if !rest
+        .split_once('\n')
+        .is_some_and(|(line, _)| line.ends_with('\\'))
+    {
+        return false;
+    }
+    let mut continued = false;
+    for line in rest.split_terminator('\n') {
+        if !continued
+            && normalized_heredoc_line(line, doc.delimiter.strip_tabs).0
+                == doc.delimiter.cooked.as_str()
+        {
+            return false;
+        }
+        if line != "\\" {
+            continued = line.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1;
+        }
+    }
+    true
 }
 
 pub(crate) fn is_heredoc_redirect_kind(kind: RedirectKind) -> bool {

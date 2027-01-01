@@ -1054,11 +1054,34 @@ where
         }
     }
 
+    // Block indentation scans physical lines and can mistake a body line for
+    // the closer. The raw quoted-word path can also indent a split closer.
+    pub(super) fn preserved_heredoc_word(&self, word: &Word) -> Option<&'source str> {
+        let raw = word.span.slice(self.source());
+        if !raw.contains('\\') || !raw.contains("<<") {
+            return None;
+        }
+        self.facts()
+            .preserve_continued_heredoc(word.span, Some(word))
+            .then_some(raw)
+    }
+
+    pub(super) fn preserve_heredoc_assignment(&self, assignment: &Assignment) -> bool {
+        match &assignment.value {
+            AssignmentValue::Scalar(word) => self.preserved_heredoc_word(word).is_some(),
+            AssignmentValue::Compound(_) => self
+                .facts()
+                .preserve_continued_heredoc(assignment.span, None),
+        }
+    }
+
     fn classify_assignment_source_fragment(
         &self,
         assignment: &Assignment,
     ) -> Option<RenderedFragment<'source>> {
-        if assignment_has_quoted_backslash_continuation_literal(assignment, self.source()) {
+        if assignment_has_quoted_backslash_continuation_literal(assignment, self.source())
+            || self.preserve_heredoc_assignment(assignment)
+        {
             return Some(RenderedFragment::RenderedShellText(Cow::Borrowed(
                 assignment.span.slice(self.source()),
             )));
@@ -1167,6 +1190,11 @@ where
     }
 
     pub(super) fn write_word(&mut self, word: &Word) {
+        if let Some(raw) = self.preserved_heredoc_word(word) {
+            self.write_rendered_shell_text(raw);
+            return;
+        }
+
         let mut scratch = self.take_scratch_buffer();
         self.render_word_to_buffer(word, &mut scratch);
         let fragment = self.classify_rendered_word_fragment(word, &scratch);
@@ -1256,7 +1284,9 @@ where
         assignment: &shuck_ast::Assignment,
     ) -> Result<()> {
         let source = self.source();
-        if compound_assignment_is_single_case_command_substitution(assignment) {
+        if compound_assignment_is_single_case_command_substitution(assignment)
+            || self.preserve_heredoc_assignment(assignment)
+        {
             self.write_assignment(assignment);
             return Ok(());
         }

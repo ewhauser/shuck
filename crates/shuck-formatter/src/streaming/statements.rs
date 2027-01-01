@@ -438,7 +438,13 @@ where
             };
             match part {
                 SimpleCommandPart::Assignment(assignment) => self.write_assignment(assignment),
-                SimpleCommandPart::Name => self.write_rendered_name_text(&rendered_name),
+                SimpleCommandPart::Name => {
+                    if let Some(raw) = self.preserved_heredoc_word(&command.name) {
+                        self.write_rendered_shell_text(raw);
+                    } else {
+                        self.write_rendered_name_text(&rendered_name);
+                    }
+                }
                 SimpleCommandPart::Argument(argument) => self.write_word(argument),
                 SimpleCommandPart::Redirect(redirect) => {
                     if let Some(SimpleCommandPart::Redirect(next)) =
@@ -588,6 +594,10 @@ where
     }
 
     pub(super) fn format_inline_multiline_compound_assignment(&mut self, assignment: &Assignment) {
+        if self.preserve_heredoc_assignment(assignment) {
+            self.write_assignment(assignment);
+            return;
+        }
         if self.multiline_compound_assignment_needs_structural_elements(assignment) {
             self.format_structural_multiline_compound_assignment(assignment);
             return;

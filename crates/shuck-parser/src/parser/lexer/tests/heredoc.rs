@@ -453,3 +453,27 @@ fn test_heredoc_body_read_from_multiline_replay_keeps_offsets_monotonic() {
     // Must not panic.
     let _ = crate::parser::Parser::new(source).parse();
 }
+
+#[test]
+fn continued_heredoc_at_end_of_input() {
+    for (source, body) in [
+        ("\nα\nEO\\\nF", "α\n"),
+        ("\nα\\\nEOF", "α\\\nEOF"),
+        ("\nEOF\\\n", "EOF\\\n"),
+        ("\nEO\\", "EO\\"),
+    ] {
+        let doc = Lexer::new(source).read_heredoc("EOF", false);
+        assert_eq!(doc.content, body);
+        assert_eq!(doc.content_span.slice(source), body);
+    }
+}
+
+#[test]
+fn scan_command_substitution_respects_heredoc_continuations() {
+    for source in ["cat <<EOF\nEO\\\nF\n)tail", "cat <<'EOF'\nx\\\nEOF\n)tail"] {
+        assert_eq!(
+            scan_command_substitution_body_len(source),
+            Some(source.len() - 4)
+        );
+    }
+}

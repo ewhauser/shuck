@@ -83,7 +83,13 @@ where
     ) {
         let mut target = self.take_scratch_buffer();
         match (redirect.word_target(), redirect.heredoc()) {
-            (Some(word), None) => self.render_word_to_buffer(word, &mut target),
+            (Some(word), None) => {
+                if let Some(raw) = self.preserved_heredoc_word(word) {
+                    target.push_str(raw);
+                } else {
+                    self.render_word_to_buffer(word, &mut target);
+                }
+            }
             (None, Some(heredoc)) => {
                 self.render_word_to_buffer(&heredoc.delimiter.raw, &mut target);
             }
@@ -121,9 +127,19 @@ where
             let Some(heredoc) = redirect.heredoc() else {
                 continue;
             };
-            let body = if !self.options.simplify()
-                && !self.options.minify()
-                && !heredoc_body_contains_command_substitution(&heredoc.body)
+            let strip_tabs = matches!(redirect.kind, RedirectKind::HereDocStrip);
+            let preserve = strip_tabs
+                && heredoc.delimiter.expands_body
+                && heredoc
+                    .body
+                    .span
+                    .slice(source)
+                    .lines()
+                    .any(|line| crate::trailing_backslash_count(line) % 2 == 1);
+            let body = if (preserve
+                || (!self.options.simplify()
+                    && !self.options.minify()
+                    && !heredoc_body_contains_command_substitution(&heredoc.body)))
                 && heredoc.body.span.end.offset() <= source.len()
                 && heredoc.body.span.start.offset() <= heredoc.body.span.end.offset()
             {
@@ -146,12 +162,17 @@ where
                 .facts()
                 .heredoc_closing_marker_bounds(heredoc)
                 .and_then(|(start, line_end)| source.get(start..line_end))
+                .filter(|marker| !marker.contains('\n'))
                 .map(str::to_owned)
                 .unwrap_or_else(|| heredoc.delimiter.cooked.to_string());
             self.writer.queue_heredoc(PendingHeredoc {
                 body,
                 delimiter,
-                strip_tabs: matches!(redirect.kind, RedirectKind::HereDocStrip),
+                // Only tabs are stripped by <<-. Never introduce spaces into
+                // a preserved document or before its closing marker.
+                indent: strip_tabs
+                    && (!preserve || self.options.indent_style() == IndentStyle::Tab),
+                preserve_continuations: preserve,
             });
         }
     }

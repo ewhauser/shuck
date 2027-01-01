@@ -2,6 +2,7 @@ use super::*;
 
 impl<'a> Parser<'a> {
     pub(in crate::parser) fn scan_raw_dollar_paren_substitution_end(
+        &self,
         raw: &str,
         start: usize,
     ) -> Option<usize> {
@@ -11,7 +12,7 @@ impl<'a> Parser<'a> {
         }
 
         let body_start = start + 2;
-        let consumed = lexer::scan_command_substitution_body_len(&raw[body_start..])?;
+        let consumed = lexer::scan_command_substitution_body_len(self.dialect, &raw[body_start..])?;
         Some(body_start + consumed)
     }
 
@@ -45,7 +46,7 @@ impl<'a> Parser<'a> {
             if !in_single && !in_ansi_c_single && !in_backtick && !was_escaped && ch == '$' {
                 if raw[next_index..].starts_with("((")
                     && let Some(consumed) =
-                        Self::scan_array_arithmetic_expansion_len(&raw[next_index + 2..])
+                        self.scan_array_arithmetic_expansion_len(&raw[next_index + 2..])
                 {
                     ansi_c_quote_pending = false;
                     index = next_index + 2 + consumed;
@@ -55,6 +56,7 @@ impl<'a> Parser<'a> {
                 if raw[next_index..].starts_with('(')
                     && !raw[next_index + '('.len_utf8()..].starts_with('(')
                     && let Some(consumed) = lexer::scan_command_substitution_body_len(
+                        self.dialect,
                         &raw[next_index + '('.len_utf8()..],
                     )
                 {
@@ -64,9 +66,8 @@ impl<'a> Parser<'a> {
                 }
 
                 if raw[next_index..].starts_with('{')
-                    && let Some(consumed) = Self::scan_array_parameter_expansion_len(
-                        &raw[next_index + '{'.len_utf8()..],
-                    )
+                    && let Some(consumed) =
+                        self.scan_array_parameter_expansion_len(&raw[next_index + '{'.len_utf8()..])
                 {
                     ansi_c_quote_pending = false;
                     index = next_index + '{'.len_utf8() + consumed;
@@ -81,8 +82,10 @@ impl<'a> Parser<'a> {
                 && !was_escaped
                 && matches!(ch, '<' | '>')
                 && raw[next_index..].starts_with('(')
-                && let Some(consumed) =
-                    lexer::scan_command_substitution_body_len(&raw[next_index + '('.len_utf8()..])
+                && let Some(consumed) = lexer::scan_command_substitution_body_len(
+                    self.dialect,
+                    &raw[next_index + '('.len_utf8()..],
+                )
             {
                 ansi_c_quote_pending = false;
                 index = next_index + '('.len_utf8() + consumed;
@@ -128,16 +131,20 @@ impl<'a> Parser<'a> {
 
     const MAX_ARRAY_NESTED_EXPANSION_SCAN_DEPTH: usize = 4;
 
-    pub(in crate::parser) fn scan_array_arithmetic_expansion_len(text: &str) -> Option<usize> {
-        Self::scan_array_arithmetic_expansion_len_inner(text, 0)
+    pub(in crate::parser) fn scan_array_arithmetic_expansion_len(
+        &self,
+        text: &str,
+    ) -> Option<usize> {
+        self.scan_array_arithmetic_expansion_len_inner(text, 0)
     }
 
     pub(in crate::parser) fn scan_array_arithmetic_expansion_len_inner(
+        &self,
         text: &str,
         scan_depth: usize,
     ) -> Option<usize> {
         if scan_depth >= Self::MAX_ARRAY_NESTED_EXPANSION_SCAN_DEPTH {
-            return Self::scan_array_arithmetic_expansion_len_balanced(text);
+            return self.scan_array_arithmetic_expansion_len_balanced(text);
         }
 
         let mut index = 0usize;
@@ -159,7 +166,7 @@ impl<'a> Parser<'a> {
 
             if !in_single && !was_escaped && ch == '$' {
                 if text[next_index..].starts_with("((")
-                    && let Some(consumed) = Self::scan_array_arithmetic_expansion_len_inner(
+                    && let Some(consumed) = self.scan_array_arithmetic_expansion_len_inner(
                         &text[next_index + 2..],
                         scan_depth + 1,
                     )
@@ -171,6 +178,7 @@ impl<'a> Parser<'a> {
                 if text[next_index..].starts_with('(')
                     && !text[next_index + '('.len_utf8()..].starts_with('(')
                     && let Some(consumed) = lexer::scan_command_substitution_body_len_inner(
+                        self.dialect,
                         &text[next_index + '('.len_utf8()..],
                         scan_depth + 1,
                     )
@@ -180,7 +188,7 @@ impl<'a> Parser<'a> {
                 }
 
                 if text[next_index..].starts_with('{')
-                    && let Some(consumed) = Self::scan_array_parameter_expansion_len_inner(
+                    && let Some(consumed) = self.scan_array_parameter_expansion_len_inner(
                         &text[next_index + '{'.len_utf8()..],
                         scan_depth + 1,
                     )
@@ -212,6 +220,7 @@ impl<'a> Parser<'a> {
     }
 
     pub(in crate::parser) fn scan_array_arithmetic_expansion_len_balanced(
+        &self,
         text: &str,
     ) -> Option<usize> {
         let mut index = 0usize;
@@ -233,7 +242,7 @@ impl<'a> Parser<'a> {
 
             if !in_single && !was_escaped && ch == '$' {
                 if text[next_index..].starts_with('{')
-                    && let Some(consumed) = Self::scan_array_parameter_expansion_len_inner(
+                    && let Some(consumed) = self.scan_array_parameter_expansion_len_inner(
                         &text[next_index + '{'.len_utf8()..],
                         0,
                     )
@@ -245,6 +254,7 @@ impl<'a> Parser<'a> {
                 if text[next_index..].starts_with('(')
                     && !text[next_index + '('.len_utf8()..].starts_with('(')
                     && let Some(consumed) = lexer::scan_command_substitution_body_len_inner(
+                        self.dialect,
                         &text[next_index + '('.len_utf8()..],
                         0,
                     )
@@ -275,16 +285,20 @@ impl<'a> Parser<'a> {
         None
     }
 
-    pub(in crate::parser) fn scan_array_parameter_expansion_len(text: &str) -> Option<usize> {
-        Self::scan_array_parameter_expansion_len_inner(text, 0)
+    pub(in crate::parser) fn scan_array_parameter_expansion_len(
+        &self,
+        text: &str,
+    ) -> Option<usize> {
+        self.scan_array_parameter_expansion_len_inner(text, 0)
     }
 
     pub(in crate::parser) fn scan_array_parameter_expansion_len_inner(
+        &self,
         text: &str,
         depth: usize,
     ) -> Option<usize> {
         if depth >= Self::MAX_ARRAY_NESTED_EXPANSION_SCAN_DEPTH {
-            return Self::scan_array_parameter_expansion_len_balanced(text);
+            return self.scan_array_parameter_expansion_len_balanced(text);
         }
 
         let mut index = 0usize;
@@ -309,7 +323,7 @@ impl<'a> Parser<'a> {
 
             if !in_single && !in_ansi_c_single && !in_backtick && !was_escaped && ch == '$' {
                 if text[next_index..].starts_with('{')
-                    && let Some(consumed) = Self::scan_array_parameter_expansion_len_inner(
+                    && let Some(consumed) = self.scan_array_parameter_expansion_len_inner(
                         &text[next_index + '{'.len_utf8()..],
                         depth + 1,
                     )
@@ -320,7 +334,7 @@ impl<'a> Parser<'a> {
                 }
 
                 if text[next_index..].starts_with("((")
-                    && let Some(consumed) = Self::scan_array_arithmetic_expansion_len_inner(
+                    && let Some(consumed) = self.scan_array_arithmetic_expansion_len_inner(
                         &text[next_index + 2..],
                         depth + 1,
                     )
@@ -333,6 +347,7 @@ impl<'a> Parser<'a> {
                 if text[next_index..].starts_with('(')
                     && !text[next_index + '('.len_utf8()..].starts_with('(')
                     && let Some(consumed) = lexer::scan_command_substitution_body_len_inner(
+                        self.dialect,
                         &text[next_index + '('.len_utf8()..],
                         depth + 1,
                     )
@@ -351,6 +366,7 @@ impl<'a> Parser<'a> {
                 && matches!(ch, '<' | '>')
                 && text[next_index..].starts_with('(')
                 && let Some(consumed) = lexer::scan_command_substitution_body_len_inner(
+                    self.dialect,
                     &text[next_index + '('.len_utf8()..],
                     depth + 1,
                 )
@@ -400,6 +416,7 @@ impl<'a> Parser<'a> {
     }
 
     pub(in crate::parser) fn scan_array_parameter_expansion_len_balanced(
+        &self,
         text: &str,
     ) -> Option<usize> {
         let mut index = 0usize;
@@ -426,7 +443,7 @@ impl<'a> Parser<'a> {
             if !in_single && !in_ansi_c_single && !in_backtick && !was_escaped && ch == '$' {
                 if text[next_index..].starts_with("((")
                     && let Some(consumed) =
-                        Self::scan_array_arithmetic_expansion_len_inner(&text[next_index + 2..], 0)
+                        self.scan_array_arithmetic_expansion_len_inner(&text[next_index + 2..], 0)
                 {
                     index = next_index + 2 + consumed;
                     ansi_c_quote_pending = false;
@@ -436,6 +453,7 @@ impl<'a> Parser<'a> {
                 if text[next_index..].starts_with('(')
                     && !text[next_index + '('.len_utf8()..].starts_with('(')
                     && let Some(consumed) = lexer::scan_command_substitution_body_len_inner(
+                        self.dialect,
                         &text[next_index + '('.len_utf8()..],
                         0,
                     )
@@ -461,6 +479,7 @@ impl<'a> Parser<'a> {
                 && matches!(ch, '<' | '>')
                 && text[next_index..].starts_with('(')
                 && let Some(consumed) = lexer::scan_command_substitution_body_len_inner(
+                    self.dialect,
                     &text[next_index + '('.len_utf8()..],
                     0,
                 )

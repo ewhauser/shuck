@@ -1330,6 +1330,147 @@ impl<'source> FormatterFacts<'source> {
             .unwrap_or_else(|| unreachable!("missing case item facts"))
     }
 
+    // Include empty bodies so that a split marker can still be located.
+    fn heredocs_in(&self, span: Span) -> impl Iterator<Item = &shuck_indexer::IndexedHeredoc> {
+        let range = span.to_range();
+        let docs = self.indexer.region_index().heredocs();
+        let start = docs.partition_point(|doc| doc.body_range.start() < range.start());
+        docs[start..]
+            .iter()
+            .take_while(move |doc| doc.body_range.start() < range.end())
+    }
+
+    fn body_with_backslash(&self, range: TextRange) -> Option<&str> {
+        let body = self
+            .source_map
+            .source()
+            .get(usize::from(range.start())..usize::from(range.end()))?;
+        body.lines()
+            .any(|line| crate::raw_syntax::line_without_continuation_backslash(line).is_some())
+            .then_some(body)
+    }
+
+    pub(crate) fn quoted_heredoc_needs_literal_lines(&self, span: Span) -> bool {
+        self.heredocs_in(span).any(|doc| {
+            self.indexer
+                .region_index()
+                .is_quoted_heredoc(doc.body_range)
+                && self.body_with_backslash(doc.body_range).is_some()
+        })
+    }
+
+    // Block indentation tracks a single physical delimiter. Only use it if
+    // the substitution owns that redirect directly and the line scanner
+    // agrees with the parser. Arrays and raw layouts cannot guarantee this.
+    pub(crate) fn preserve_continued_heredoc(&self, span: Span, word: Option<&Word>) -> bool {
+        let source = self.source_map.source();
+        let mut docs = self.heredocs_in(span);
+        let Some(doc) = docs.next() else {
+            return false;
+        };
+        let continued = |doc: &shuck_indexer::IndexedHeredoc| {
+            self.body_with_backslash(doc.body_range).is_some()
+                || doc.closing_marker_range.is_some_and(|marker| {
+                    source[usize::from(marker.start())..usize::from(marker.end())].contains('\n')
+                })
+        };
+        if let Some(second) = docs.next() {
+            // The line scanner stops protecting bodies after the first closer.
+            return [doc, second].into_iter().chain(docs).any(|doc| {
+                continued(doc)
+                    || self
+                        .layout_facts
+                        .bodies_with_continued_delimiters
+                        .contains(&doc.body_range)
+            });
+        }
+        if !continued(doc) {
+            return false;
+        }
+        word.is_none_or(|word| !self.can_indent_heredoc_word(word, doc))
+    }
+
+    fn can_indent_heredoc_word(&self, word: &Word, doc: &shuck_indexer::IndexedHeredoc) -> bool {
+        let parts = match word.parts.as_slice() {
+            [
+                WordPartNode {
+                    kind: WordPart::DoubleQuoted { parts, .. },
+                    ..
+                },
+            ] => parts.as_slice(),
+            parts => parts,
+        };
+        // Quoted heredocs render structurally even with literal affixes.
+        // Other mixed words may go through raw shell indentation.
+        let mut substitutions = parts
+            .iter()
+            .filter(|part| !matches!(part.kind, WordPart::Literal(_)));
+        let Some(WordPartNode {
+            kind:
+                WordPart::CommandSubstitution {
+                    body,
+                    syntax: CommandSubstitutionSyntax::DollarParen,
+                },
+            span,
+        }) = substitutions.next()
+        else {
+            return false;
+        };
+        let [stmt] = body.as_slice() else {
+            return false;
+        };
+        let [redirect] = &*stmt.redirects else {
+            return false;
+        };
+        let Some(heredoc) = redirect.heredoc() else {
+            return false;
+        };
+        let delimiter = &heredoc.delimiter;
+        let start = heredoc.body.span.start.offset();
+        if substitutions.next().is_some()
+            || heredoc.body.span.to_range() != doc.body_range
+            || doc.closing_marker_range.is_none()
+            || self.sequence_contains_comments(body)
+            || self.has_raw_continuation_backslash_between(word.span.start.offset(), start)
+            || delimiter.strip_tabs
+            || delimiter.cooked.is_empty()
+            || (!delimiter.quoted && parts.len() != 1)
+        {
+            return false;
+        }
+
+        let source = self.source_map.source();
+        // Escapes and continuations can shorten a cooked literal or remove
+        // it entirely. Check the raw text on both sides of the substitution.
+        for range in [
+            word.span.start.offset()..span.start.offset(),
+            span.end.offset()..word.span.end.offset(),
+        ] {
+            if source
+                .get(range)
+                .is_none_or(|affix| affix.contains(['\\', '\n', '\r']))
+            {
+                return false;
+            }
+        }
+        let Some((line_start, line_end)) = self.source_map.previous_line_bounds(start) else {
+            return false;
+        };
+        let line_start = line_start.max(word.span.start.offset());
+        let Some(header) = crate::raw_syntax::heredoc_start(&source[line_start..line_end]) else {
+            return false;
+        };
+        // Reject a lookalike operator or a physical line that would close
+        // the block early after the renderer removes indentation.
+        line_start + header.operator_end == redirect.span.start.offset() + 2
+            && !heredoc
+                .body
+                .span
+                .slice(source)
+                .lines()
+                .any(|line| line.trim_start_matches([' ', '\t']) == header.delimiter)
+    }
+
     pub(crate) fn offset_is_in_heredoc_body(&self, offset: usize) -> bool {
         self.indexer
             .region_index()
@@ -2555,6 +2696,12 @@ impl<'source, 'options> FormatterFactsBuilder<'source, 'options> {
             return summary;
         }
         if let Some(heredoc) = redirect.heredoc() {
+            if heredoc.delimiter.span.slice(self.source).contains("\\\n") {
+                self.facts
+                    .layout_facts
+                    .bodies_with_continued_delimiters
+                    .insert(heredoc.body.span.to_range());
+            }
             let delimiter = self.visit_word(&heredoc.delimiter.raw);
             let mut summary = delimiter;
             summary.merge(self.visit_heredoc_body(&heredoc.body));
