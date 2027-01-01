@@ -1375,7 +1375,14 @@ impl<'source> FormatterFacts<'source> {
                 })
         };
         if let Some(second) = docs.next() {
-            return continued(doc) || continued(second) || docs.any(continued);
+            // The line scanner stops protecting bodies after the first closer.
+            return [doc, second].into_iter().chain(docs).any(|doc| {
+                continued(doc)
+                    || self
+                        .layout_facts
+                        .bodies_with_continued_delimiters
+                        .contains(&doc.body_range)
+            });
         }
         if !continued(doc) {
             return false;
@@ -2689,6 +2696,12 @@ impl<'source, 'options> FormatterFactsBuilder<'source, 'options> {
             return summary;
         }
         if let Some(heredoc) = redirect.heredoc() {
+            if heredoc.delimiter.span.slice(self.source).contains("\\\n") {
+                self.facts
+                    .layout_facts
+                    .bodies_with_continued_delimiters
+                    .insert(heredoc.body.span.to_range());
+            }
             let delimiter = self.visit_word(&heredoc.delimiter.raw);
             let mut summary = delimiter;
             summary.merge(self.visit_heredoc_body(&heredoc.body));

@@ -3413,6 +3413,8 @@ fn complex_substitutions_preserve_continued_heredocs_and_suffixes() {
             "echo \"$(cat <<'E'\na\\\nE\n)\\\"\"\n",
             "echo \"前$(cat <<'E'\na\\\nE\n)\\\n尾\"\n",
             "x=\"\\\"前$(cat <<'E'\na\\\nE\n)尾\"\n",
+            "v=$(cat <<A <<E\\\n\\$D\nA\nbody\nE$D\n)\nx\n",
+            "v=$(cat <<A <<A <<-E\\\n\\$D\nA\nA\nbody\nE$D\n)\nx\n",
             "x=($(cat <<A <<'E'\nA\na\\\nE\n))\n",
             "x=(\"$(cat <<'A' <<B <<\"E\"\nA\nb\nB\na\\\n  b\nE\n)tail\" next)\n",
             "x=$(echo $(cat <<'E'\na\\\n  b\nE\n))\n",
