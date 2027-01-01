@@ -1061,6 +1061,12 @@ where
         if !raw.contains('\\') || !raw.contains("<<") {
             return None;
         }
+        if self.facts().heredoc_tail_needs_preservation(
+            word.span,
+            self.options().indent_style() == IndentStyle::Space,
+        ) {
+            return Some(raw);
+        }
         // A standalone substitution can still render a split closer from
         // its cooked delimiter. Mixed words may use raw line formatting.
         let standalone = matches!(word.parts.as_slice(), [part] if matches!(part.kind, WordPart::CommandSubstitution { .. }))

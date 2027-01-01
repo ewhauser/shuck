@@ -1340,18 +1340,55 @@ impl<'source> FormatterFacts<'source> {
             .take_while(move |doc| doc.body_range.start() < range.end())
     }
 
+    fn quoted_body_with_backslash(&self, range: TextRange) -> Option<&str> {
+        if !self.indexer.region_index().is_quoted_heredoc(range) {
+            return None;
+        }
+        let body = self
+            .source_map
+            .source()
+            .get(usize::from(range.start())..usize::from(range.end()))?;
+        body.lines()
+            .any(|line| crate::raw_syntax::line_without_continuation_backslash(line).is_some())
+            .then_some(body)
+    }
+
     pub(crate) fn quoted_heredoc_needs_literal_lines(&self, span: Span) -> bool {
+        self.heredocs_in(span)
+            .any(|doc| self.quoted_body_with_backslash(doc.body_range).is_some())
+    }
+
+    pub(crate) fn heredoc_tail_needs_preservation(&self, span: Span, space_indent: bool) -> bool {
         let source = self.source_map.source();
+        let mut previous_end = None;
         self.heredocs_in(span).any(|doc| {
-            let body = doc.body_range;
-            self.indexer.region_index().is_quoted_heredoc(body)
-                && source
-                    .get(usize::from(body.start())..usize::from(body.end()))
-                    .is_some_and(|text| {
-                        text.lines().any(|line| {
-                            crate::raw_syntax::line_without_continuation_backslash(line).is_some()
-                        })
-                    })
+            let start = usize::from(doc.body_range.start());
+            // The block renderer tracks one delimiter. A body immediately
+            // following a closer belongs to the same queue of redirects.
+            if previous_end.is_some_and(|end| matches!(source.get(end..start), Some("\n" | "\r\n")))
+            {
+                return true;
+            }
+            previous_end = doc
+                .closing_marker_range
+                .map(|range| usize::from(range.end()));
+            let Some(body) = self.quoted_body_with_backslash(doc.body_range) else {
+                return false;
+            };
+            // Match the block renderer's spelling (including escapes). Spaces
+            // are data for <<-, and removing indent can expose a false closer.
+            source[..start]
+                .lines()
+                .next_back()
+                .and_then(crate::raw_syntax::heredoc_start)
+                .is_some_and(|header| {
+                    if header.strip_tabs {
+                        space_indent
+                    } else {
+                        body.lines()
+                            .any(|line| line.trim_start_matches([' ', '\t']) == header.delimiter)
+                    }
+                })
         })
     }
 

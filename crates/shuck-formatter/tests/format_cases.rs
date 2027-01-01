@@ -3285,3 +3285,37 @@ fn ordinary_heredoc_continuations_allow_structural_substitution_formatting() {
         "value=\"$(\n\tcat <<END\nleft \\\nright\nEND\n)\"\n",
     );
 }
+
+#[test]
+fn quoted_heredoc_body_keeps_indented_marker_lines() {
+    for marker in ["'END'", "\"END\""] {
+        let source = format!("x=\"$(cat <<{marker}\na \\\n\tEND\ninside\nEND\n)\"\n");
+        assert_formats_file_stably(&source, "script.bash", &source);
+    }
+    assert_formats_file_stably(
+        "x=\"$(cat <<\\END\na \\\n\tEND\ninside\nEND\n)\"\n",
+        "script.bash",
+        "x=\"$(\n\tcat <<\\END\na \\\n\tEND\ninside\nEND\n)\"\n",
+    );
+}
+
+#[test]
+fn space_indent_does_not_add_data_to_quoted_tab_stripped_heredocs() {
+    let options = ShellFormatOptions::default()
+        .with_indent_style(IndentStyle::Space)
+        .with_indent_width(2);
+    let path = Some(Path::new("script.bash"));
+    for marker in ["'END'", "\"END\""] {
+        let source = format!("x=\"$(cat <<-{marker}\na \\\nb\nEND\n)\"\n");
+        assert_unchanged_with_ast(&source, path, &options);
+        assert_idempotent(&source, path, &options);
+    }
+}
+
+#[test]
+fn continued_substitution_preserves_queued_heredoc_bodies() {
+    for redirects in ["<<A <<B", "<<'A' <<'B'", "<<\"A\" <<\"B\""] {
+        let source = format!("x=\"$(cat {redirects}\na \\\nb\nA\nb\nB\n)\"\n");
+        assert_formats_file_stably(&source, "script.bash", &source);
+    }
+}
