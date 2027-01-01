@@ -3357,6 +3357,11 @@ fn substitution_indentation_preserves_heredoc_ranges_and_suffixes() {
         ("x=$(cat <<<x <<-'E'\na\\\nb\nE\n)\n", 2),
         ("x=\"\\\n$(cat <<'E' #\na\\\nE\n)\"\n", 0),
         ("x=\"\\\n$(cat <<'E' #\na\\\nE\n)tail\"\n", 0),
+        ("x=\"\\\n$(cat <<'E'\na\\\nE\n)\"\n", 0),
+        ("x=\"\\\n$(cat <<'E'\na\\\nE\n)tail\"\n", 0),
+        ("x=$(cat <<'E' \\\n;\na\\\n\tE\necho   IN\nE\n)\n", 0),
+        ("x=$(cat <<'E' \\\n  \\\n;\na\\\n  E\necho   IN\nE\n)\n", 0),
+        ("x=$(cat <<\\E \\\n  \\\n;\na\\\n\tE\necho   IN\nE\n)\n", 0),
         ("x=$(cat <<'true';\na\\\n\ttrue\necho   IN\ntrue\n)\n", 0),
         (
             "x=$(cat <<'true'; echo ok\na\\\n\ttrue\necho   IN\ntrue\n)\n",

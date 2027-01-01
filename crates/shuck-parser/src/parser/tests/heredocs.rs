@@ -1035,6 +1035,7 @@ fn heredoc_body_continuations_preserve_source_and_statement_boundaries() {
         ("<<EOF", "foo\\\\\n", "EOF"),
         ("<<EOF", "foo\\\\\\\nEOF\n", "EOF"),
         ("<<'EOF'", "foo\\\n", "EOF"),
+        ("<<\\EOF \\\n  \\\n;", "foo\\\n\tEOF\ninside\n", "EOF"),
         ("<<E\\OF", "EO\\\nF\n", "EOF"),
         ("<<-EOF", "\tbody\n", "\tE\\\nO\\\nF"),
     ] {

@@ -59,6 +59,8 @@ impl<'a> Lexer<'a> {
                 && (saw_non_whitespace_tail || self.heredoc_tail_line_join_stays_in_tail())
                 && consecutive_backslashes.is_multiple_of(2);
             if backslash_continues_line {
+                // Look ahead only once across a chain of blank continuations.
+                saw_non_whitespace_tail = true;
                 rest_of_line.push(ch);
                 rest_of_line.push('\n');
                 self.advance();
@@ -266,12 +268,9 @@ impl<'a> Lexer<'a> {
             return false;
         }
 
-        for ch in chars {
-            if matches!(ch, ' ' | '\t') {
+        while let Some(ch) = chars.next() {
+            if matches!(ch, ' ' | '\t') || (ch == '\\' && chars.next() == Some('\n')) {
                 continue;
-            }
-            if ch == '\n' {
-                return false;
             }
             return matches!(ch, '|' | '&' | ';' | '<' | '>')
                 || (ch == '#' && self.comments_enabled());

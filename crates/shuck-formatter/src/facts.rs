@@ -1398,11 +1398,20 @@ impl<'source> FormatterFacts<'source> {
             let Some(body) = self.body_with_backslash(doc.body_range) else {
                 return false;
             };
+            // A continued header can start in the quoted prefix or leave the
+            // redirect on an earlier line. In either case the block renderer
+            // cannot safely infer word offsets and the delimiter from one line.
+            let mut lines = source[span.start.offset()..start].lines();
+            let header = lines.next_back();
+            if lines
+                .next_back()
+                .is_some_and(|line| crate::trailing_backslash_count(line) % 2 == 1)
+            {
+                return true;
+            }
             // Match the block renderer's spelling (including escapes). Spaces
             // are data for <<-, and removing indent can expose a false closer.
-            source[..start]
-                .lines()
-                .next_back()
+            header
                 .and_then(crate::raw_syntax::heredoc_start)
                 .is_some_and(|header| {
                     if header.strip_tabs {
