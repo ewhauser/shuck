@@ -1404,7 +1404,7 @@ impl<'source> FormatterFacts<'source> {
                     body,
                     syntax: CommandSubstitutionSyntax::DollarParen,
                 },
-            ..
+            span,
         }) = substitutions.next()
         else {
             return false;
@@ -1433,6 +1433,19 @@ impl<'source> FormatterFacts<'source> {
         }
 
         let source = self.source_map.source();
+        // Escapes and continuations can shorten a cooked literal or remove
+        // it entirely. Check the raw text on both sides of the substitution.
+        for range in [
+            word.span.start.offset()..span.start.offset(),
+            span.end.offset()..word.span.end.offset(),
+        ] {
+            if source
+                .get(range)
+                .is_none_or(|affix| affix.contains(['\\', '\n', '\r']))
+            {
+                return false;
+            }
+        }
         let Some((line_start, line_end)) = self.source_map.previous_line_bounds(start) else {
             return false;
         };

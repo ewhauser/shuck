@@ -3406,6 +3406,13 @@ fn complex_substitutions_preserve_continued_heredocs_and_suffixes() {
             .with_indent_width(2),
     ] {
         for source in [
+            "x=\"$(cat <<'E'\na\\\nE\n)a\\\nb\"\n",
+            "x=\"$(cat <<'E'\na\\\nE\n)\\\ntail\"\n",
+            "x=\"$(cat <<'E'\na\\\nE\n)\\\"tail\"\n",
+            "echo \"$(cat <<'E'\na\\\nE\n)\\\n\"\n",
+            "echo \"$(cat <<'E'\na\\\nE\n)\\\"\"\n",
+            "echo \"前$(cat <<'E'\na\\\nE\n)\\\n尾\"\n",
+            "x=\"\\\"前$(cat <<'E'\na\\\nE\n)尾\"\n",
             "x=($(cat <<A <<'E'\nA\na\\\nE\n))\n",
             "x=(\"$(cat <<'A' <<B <<\"E\"\nA\nb\nB\na\\\n  b\nE\n)tail\" next)\n",
             "x=$(echo $(cat <<'E'\na\\\n  b\nE\n))\n",
