@@ -3395,3 +3395,34 @@ fn substitution_indentation_preserves_heredoc_ranges_and_suffixes() {
         assert_source_and_ast_paths_match(source, path, &options);
     }
 }
+
+#[test]
+fn complex_substitutions_preserve_continued_heredocs_and_suffixes() {
+    let path = Some(Path::new("test.bash"));
+    for options in [
+        ShellFormatOptions::default(),
+        ShellFormatOptions::default()
+            .with_indent_style(IndentStyle::Space)
+            .with_indent_width(2),
+    ] {
+        for source in [
+            "x=($(cat <<A <<'E'\nA\na\\\nE\n))\n",
+            "x=(\"$(cat <<'A' <<B <<\"E\"\nA\nb\nB\na\\\n  b\nE\n)tail\" next)\n",
+            "x=$(echo $(cat <<'E'\na\\\n  b\nE\n))\n",
+            "x=\"$(echo $(cat <<E\na\\\n  b\nE\n))tail\"\n",
+            "x=$(cat <<''\na\\\n\n)\n",
+            "x=\"$(cat <<\"\"\na\\\n\n)tail\"\n",
+            "x=$(cat <<<\"<<\" <<-'E'\na\\\nE\n)\n",
+            "x=$(cat <<<\"<<\" <<E\na\\\n  b\nE\n)\n",
+            "x=$(cat <<'E'\na\\\n  b\nE\n#\n)\n",
+            "x=$(cat <<E\na\\\n  b\nE\n#\n)\n",
+            "x=\"$(cat <<'E'\na\\\n  b\nE\necho next # tail\n)end\"\n",
+            "x=$(cat <<E\na\\\n  b\nE\necho next # tail\n)\n",
+        ] {
+            let once = format_to_string(source, path, &options);
+            assert_eq!(once.as_bytes(), source.as_bytes(), "{source:?}");
+            assert_source_and_ast_paths_match(&once, path, &options);
+            assert_idempotent(&once, path, &options);
+        }
+    }
+}

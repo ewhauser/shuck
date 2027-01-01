@@ -1359,112 +1359,96 @@ impl<'source> FormatterFacts<'source> {
         })
     }
 
-    pub(crate) fn heredoc_tail_needs_preservation(&self, span: Span, space_indent: bool) -> bool {
+    // Block indentation tracks a single physical delimiter. Only use it if
+    // the substitution owns that redirect directly and the line scanner
+    // agrees with the parser. Arrays and raw layouts cannot guarantee this.
+    pub(crate) fn preserve_continued_heredoc(&self, span: Span, word: Option<&Word>) -> bool {
         let source = self.source_map.source();
-        let mut previous_end = None;
-        self.heredocs_in(span).any(|doc| {
-            let start = usize::from(doc.body_range.start());
-            // The block renderer tracks one delimiter. A body immediately
-            // following a closer belongs to the same queue of redirects.
-            if previous_end.is_some_and(|end| matches!(source.get(end..start), Some("\n" | "\r\n")))
-            {
-                return true;
-            }
-            previous_end = doc
-                .closing_marker_range
-                .map(|range| usize::from(range.end()));
-            // Raw comment formatting can reindent either kind of body and
-            // shift the offsets used to render the rest of the word.
-            let header_line = self
-                .indexer
-                .line_index()
-                .line_number(doc.body_range.start())
-                - 1;
-            if !self
-                .indexer
-                .comment_index()
-                .comments_on_line(header_line)
-                .is_empty()
-            {
-                return self.body_with_backslash(doc.body_range).is_some();
-            }
-            if !self
-                .indexer
-                .region_index()
-                .is_quoted_heredoc(doc.body_range)
-            {
-                return false;
-            }
-            let Some(body) = self.body_with_backslash(doc.body_range) else {
-                return false;
-            };
-            // A continued header can start in the quoted prefix or leave the
-            // redirect on an earlier line. In either case the block renderer
-            // cannot safely infer word offsets and the delimiter from one line.
-            let mut lines = source[span.start.offset()..start].lines();
-            let header = lines.next_back();
-            if lines
-                .next_back()
-                .is_some_and(|line| crate::trailing_backslash_count(line) % 2 == 1)
-            {
-                return true;
-            }
-            // Match the block renderer's spelling (including escapes). Spaces
-            // are data for <<-, and removing indent can expose a false closer.
-            header
-                .and_then(crate::raw_syntax::heredoc_start)
-                .is_some_and(|header| {
-                    if header.strip_tabs {
-                        space_indent
-                    } else {
-                        body.lines()
-                            .any(|line| line.trim_start_matches([' ', '\t']) == header.delimiter)
-                    }
+        let mut docs = self.heredocs_in(span);
+        let Some(doc) = docs.next() else {
+            return false;
+        };
+        let continued = |doc: &shuck_indexer::IndexedHeredoc| {
+            self.body_with_backslash(doc.body_range).is_some()
+                || doc.closing_marker_range.is_some_and(|marker| {
+                    source[usize::from(marker.start())..usize::from(marker.end())].contains('\n')
                 })
-        })
+        };
+        if let Some(second) = docs.next() {
+            return continued(doc) || continued(second) || docs.any(continued);
+        }
+        if !continued(doc) {
+            return false;
+        }
+        word.is_none_or(|word| !self.can_indent_heredoc_word(word, doc))
     }
 
-    pub(crate) fn has_continued_heredoc(&self, span: Span, raw_layout: bool) -> bool {
+    fn can_indent_heredoc_word(&self, word: &Word, doc: &shuck_indexer::IndexedHeredoc) -> bool {
+        let parts = match word.parts.as_slice() {
+            [
+                WordPartNode {
+                    kind: WordPart::DoubleQuoted { parts, .. },
+                    ..
+                },
+            ] => parts.as_slice(),
+            parts => parts,
+        };
+        // Quoted heredocs render structurally even with literal affixes.
+        // Other mixed words may go through raw shell indentation.
+        let mut substitutions = parts
+            .iter()
+            .filter(|part| !matches!(part.kind, WordPart::Literal(_)));
+        let Some(WordPartNode {
+            kind:
+                WordPart::CommandSubstitution {
+                    body,
+                    syntax: CommandSubstitutionSyntax::DollarParen,
+                },
+            ..
+        }) = substitutions.next()
+        else {
+            return false;
+        };
+        let [stmt] = body.as_slice() else {
+            return false;
+        };
+        let [redirect] = &*stmt.redirects else {
+            return false;
+        };
+        let Some(heredoc) = redirect.heredoc() else {
+            return false;
+        };
+        let delimiter = &heredoc.delimiter;
+        let start = heredoc.body.span.start.offset();
+        if substitutions.next().is_some()
+            || heredoc.body.span.to_range() != doc.body_range
+            || doc.closing_marker_range.is_none()
+            || self.sequence_contains_comments(body)
+            || self.has_raw_continuation_backslash_between(word.span.start.offset(), start)
+            || delimiter.strip_tabs
+            || delimiter.cooked.is_empty()
+            || (!delimiter.quoted && parts.len() != 1)
+        {
+            return false;
+        }
+
         let source = self.source_map.source();
-        self.heredocs_in(span)
-            .filter(|doc| {
-                !self
-                    .indexer
-                    .region_index()
-                    .is_quoted_heredoc(doc.body_range)
-            })
-            .any(|doc| {
-                let start = usize::from(doc.body_range.start());
-                let end = usize::from(doc.body_range.end());
-                let Some(body) = source.get(start..end) else {
-                    return false;
-                };
-                if !raw_layout {
-                    // A plain block copies body lines until it sees a physical
-                    // closer. Only protect it if that would stop too early.
-                    return body
-                        .lines()
-                        .any(|line| crate::trailing_backslash_count(line) % 2 == 1)
-                        && doc.closing_marker_range.is_none_or(|marker| {
-                            let marker =
-                                &source[usize::from(marker.start())..usize::from(marker.end())];
-                            marker.contains('\n')
-                                || body
-                                    .lines()
-                                    .any(|line| line.trim_start_matches([' ', '\t']) == marker)
-                        });
-                }
-                // Raw shell indentation also treats escaped backslashes and
-                // backslashes followed by spaces as continuation cues.
-                let continued = |line: &str| {
-                    crate::raw_syntax::line_without_continuation_backslash(line).is_some()
-                };
-                body.lines().any(continued)
-                    || source
-                        .get(end..span.end.offset())
-                        .and_then(|tail| tail.lines().next())
-                        .is_some_and(continued)
-            })
+        let Some((line_start, line_end)) = self.source_map.previous_line_bounds(start) else {
+            return false;
+        };
+        let line_start = line_start.max(word.span.start.offset());
+        let Some(header) = crate::raw_syntax::heredoc_start(&source[line_start..line_end]) else {
+            return false;
+        };
+        // Reject a lookalike operator or a physical line that would close
+        // the block early after the renderer removes indentation.
+        line_start + header.operator_end == redirect.span.start.offset() + 2
+            && !heredoc
+                .body
+                .span
+                .slice(source)
+                .lines()
+                .any(|line| line.trim_start_matches([' ', '\t']) == header.delimiter)
     }
 
     pub(crate) fn offset_is_in_heredoc_body(&self, offset: usize) -> bool {

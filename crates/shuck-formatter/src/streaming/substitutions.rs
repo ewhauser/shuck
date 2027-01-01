@@ -1061,28 +1061,17 @@ where
         if !raw.contains('\\') || !raw.contains("<<") {
             return None;
         }
-        if self.facts().heredoc_tail_needs_preservation(
-            word.span,
-            self.options().indent_style() == IndentStyle::Space,
-        ) {
-            return Some(raw);
-        }
-        // A standalone substitution can still render a split closer from
-        // its cooked delimiter. Mixed words may use raw line formatting.
-        let standalone = matches!(word.parts.as_slice(), [part] if matches!(part.kind, WordPart::CommandSubstitution { .. }))
-            || word_is_quoted_formattable_command_substitution_only_with_facts(word, self.facts());
-        let structural = standalone && word_contains_command_heredoc(word, self.facts());
         self.facts()
-            .has_continued_heredoc(word.span, !structural || raw.contains("<<-"))
+            .preserve_continued_heredoc(word.span, Some(word))
             .then_some(raw)
     }
 
     pub(super) fn preserve_heredoc_assignment(&self, assignment: &Assignment) -> bool {
         match &assignment.value {
             AssignmentValue::Scalar(word) => self.preserved_heredoc_word(word).is_some(),
-            AssignmentValue::Compound(_) => {
-                self.facts().has_continued_heredoc(assignment.span, true)
-            }
+            AssignmentValue::Compound(_) => self
+                .facts()
+                .preserve_continued_heredoc(assignment.span, None),
         }
     }
 
