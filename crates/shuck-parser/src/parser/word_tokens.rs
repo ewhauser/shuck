@@ -492,10 +492,10 @@ impl<'a> Parser<'a> {
         match token.kind {
             TokenKind::LiteralWord => Some((text, true)),
             TokenKind::QuotedWord if !Self::word_text_needs_parse(&text) => Some((text, true)),
-            TokenKind::Word if !Self::word_text_needs_parse(&text) => Some((
-                text,
-                token.flags.has_cooked_text() || text_had_escape_markers,
-            )),
+            // Replayed heredoc tails own their text even for unquoted words.
+            TokenKind::Word if !Self::word_text_needs_parse(&text) => {
+                Some((text, text_had_escape_markers))
+            }
             _ => None,
         }
     }

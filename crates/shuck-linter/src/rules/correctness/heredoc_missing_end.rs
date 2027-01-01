@@ -77,6 +77,17 @@ mod tests {
     use crate::{Applicability, LinterSettings, Rule};
 
     #[test]
+    fn later_heredoc_split_markers_respect_quoting() {
+        let settings = LinterSettings::for_rule(Rule::HeredocMissingEnd);
+        for op in ["<<", "<<-"] {
+            let source = format!("#!/bin/bash\ncat <<A {op}true\nA\ntr\\\nue\necho done\n");
+            assert!(test_snippet(&source, &settings).is_empty());
+            let quoted = source.replace("true", "'true'");
+            assert_eq!(test_snippet(&quoted, &settings).len(), 1);
+        }
+    }
+
+    #[test]
     fn split_marker_requires_a_later_physical_closer_in_sh_and_dash() {
         let settings = LinterSettings::for_rule(Rule::HeredocMissingEnd);
         for shell in ["sh", "dash"] {

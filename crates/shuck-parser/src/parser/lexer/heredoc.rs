@@ -312,9 +312,12 @@ impl<'a> HeredocMatcher<'a> {
             && newline
             && line.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
         {
-            self.joined
-                .get_or_insert_default()
-                .push_str(&line[..line.len() - 1]);
+            // zsh strips tabs before joining, even when the first segment is empty.
+            let mut segment = &line[..line.len() - 1];
+            if self.dialect == ShellDialect::Zsh && self.joined.is_none() {
+                segment = self.strip_indent(segment);
+            }
+            self.joined.get_or_insert_default().push_str(segment);
             return false;
         }
         if let Some(mut prefix) = self.joined.take() {
@@ -324,9 +327,7 @@ impl<'a> HeredocMatcher<'a> {
                 return false;
             }
             if self.dialect == ShellDialect::Zsh {
-                // zsh strips tabs from the first physical line before joining.
-                let first = self.strip_indent(&prefix);
-                return self.delimiter.strip_prefix(first) == Some(line);
+                return self.delimiter.strip_prefix(&prefix) == Some(line);
             }
             prefix.push_str(line);
             // Only physical markers get the existing trailing whitespace tolerance.

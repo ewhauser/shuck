@@ -484,6 +484,19 @@ mod tests {
     }
 
     #[test]
+    fn format_range_stops_after_a_second_heredoc_with_a_split_marker() {
+        let source = "cat   <<A <<-true\nA\ntr\\\nue\necho   done\nif true; then\n";
+        let edit = format_range(source, range(0, 3), None, &ShellFormatOptions::default())
+            .unwrap()
+            .unwrap();
+        assert_eq!(usize::from(edit.range.end()), source.find("echo").unwrap());
+        assert_eq!(
+            apply_range(source, range(0, 3), None),
+            "cat <<A <<-true\nA\ntrue\necho   done\nif true; then\n"
+        );
+    }
+
+    #[test]
     fn format_range_replaces_the_entire_split_marker_before_a_syntax_error() {
         let source = "cat   <<EOF\nbody\nEO\\\nF\necho   x\nif true; then\n";
         assert_eq!(

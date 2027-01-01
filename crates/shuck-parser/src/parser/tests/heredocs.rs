@@ -1116,3 +1116,45 @@ fn split_markers_close_in_bash_mksh_and_zsh() {
         }
     }
 }
+
+#[test]
+fn zsh_strips_tabs_only_on_the_first_line_of_a_continued_marker() {
+    let body = "\\\n\ttr\\\nue\necho   OUT\n";
+    let source = format!("cat <<-true\n{body}true\necho after\n");
+    let file = Parser::with_dialect(&source, ShellDialect::Zsh)
+        .parse()
+        .unwrap()
+        .file;
+    let doc = redirect_heredoc(&file.body[0].redirects[0]);
+    assert_eq!(doc.body.span.slice(&source), body);
+    assert_eq!(file.body[1].span.slice(&source), "echo after\n");
+}
+
+#[test]
+fn replayed_heredoc_delimiters_keep_their_quoting() {
+    for op in ["<<", "<<-"] {
+        for (marker, quoted) in [
+            ("true", false),
+            ("'true'", true),
+            ("\"true\"", true),
+            ("\\true", true),
+        ] {
+            let body = if quoted { "tr\\\nue\n" } else { "" };
+            let close = if quoted { "true" } else { "tr\\\nue" };
+            let source = format!(
+                "cat <<A {op}{marker} {op}{marker}\nA\n{body}{close}\n{body}{close}\necho after\n"
+            );
+            let file = Parser::with_dialect(&source, ShellDialect::Bash)
+                .parse()
+                .unwrap()
+                .file;
+            assert_eq!(file.body[0].redirects.len(), 3);
+            for redirect in &file.body[0].redirects[1..] {
+                let doc = redirect_heredoc(redirect);
+                assert_eq!(doc.delimiter.quoted, quoted, "{source:?}");
+                assert_eq!(doc.body.span.slice(&source), body);
+            }
+            assert_eq!(file.body[1].span.slice(&source), "echo after\n");
+        }
+    }
+}

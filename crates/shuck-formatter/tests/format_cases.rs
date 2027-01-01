@@ -3300,11 +3300,39 @@ fn quoted_heredoc_body_keeps_indented_marker_lines() {
 }
 
 #[test]
+fn zsh_continued_heredoc_keeps_tabs_after_an_empty_prefix() {
+    let source = "#!/bin/zsh\ncat <<-true\n\\\n\ttr\\\nue\necho   OUT\ntrue\n";
+    // Only the separate echo line can take a new indentation tab.
+    let expected = "#!/bin/zsh\ncat <<-true\n\\\n\ttr\\\nue\n\techo   OUT\ntrue\n";
+    assert_formats_file_stably(source, "test.zsh", expected);
+}
+
+#[test]
+fn second_heredoc_closes_at_a_split_marker() {
+    assert_formats_file_stably(
+        "cat   <<A <<-true\nA\ntr\\\nue\necho   done\n",
+        "test.bash",
+        "cat <<A <<-true\nA\ntrue\necho done\n",
+    );
+}
+
+#[test]
 fn space_indent_does_not_add_data_to_quoted_tab_stripped_heredocs() {
     let options = ShellFormatOptions::default()
         .with_indent_style(IndentStyle::Space)
         .with_indent_width(2);
     let path = Some(Path::new("script.bash"));
+    for marker in ["'END'", "\"END\"", "\\END"] {
+        for body in ["a\\\n  b\n", "a\\\n\n  b\n"] {
+            for source in [
+                format!("echo \"x$(cat <<-{marker}\n{body}END\n)y\"\n"),
+                format!("x=$(cat <<-{marker}\n{body}END\n)\n"),
+            ] {
+                assert_unchanged_with_ast(&source, path, &options);
+                assert_idempotent(&source, path, &options);
+            }
+        }
+    }
     for marker in ["'END'", "\"END\""] {
         let source = format!("x=\"$(cat <<-{marker}\na \\\nb\nEND\n)\"\n");
         assert_unchanged_with_ast(&source, path, &options);
