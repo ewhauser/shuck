@@ -1873,17 +1873,6 @@ repos:
           column: 19
         classification: real
       - path: "plugins/aws/aws.plugin.zsh"
-        code: "C006"
-        severity: "error"
-        message: "variable `yn` is referenced before assignment"
-        start:
-          line: 206
-          column: 8
-        end:
-          line: 206
-          column: 11
-        classification: false_positive
-      - path: "plugins/aws/aws.plugin.zsh"
         code: "C005"
         severity: "warning"
         message: "shell expansion inside single quotes stays literal"
@@ -6932,17 +6921,6 @@ repos:
           line: 91
           column: 16
         classification: real
-      - path: "tools/theme_chooser.sh"
-        code: "C006"
-        severity: "error"
-        message: "variable `a` is referenced before assignment"
-        start:
-          line: 16
-          column: 11
-        end:
-          line: 16
-          column: 13
-        classification: false_positive
       - path: "tools/theme_chooser.sh"
         code: "C002"
         severity: "warning"

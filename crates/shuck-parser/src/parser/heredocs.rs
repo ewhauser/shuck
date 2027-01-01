@@ -7,23 +7,37 @@ impl<'a> Parser<'a> {
         let raw_text = word.span.slice(self.input);
         let quoted_parts = word.has_quoted_parts();
 
-        if let Some((text, token_quoted)) = self.current_static_token_text() {
-            let delimiter_text = if raw_text.contains('\\') {
-                unescape_heredoc_delimiter_text(raw_text)
-            } else {
-                text
-            };
-            let quoted = quoted_parts || token_quoted || raw_text != delimiter_text;
-            return Some((word, delimiter_text, quoted));
+        let has_backslash = raw_text.contains('\\');
+        let continued = has_backslash && raw_text.contains("\\\n");
+        let (text, token_quoted) = match self.current_static_token_text(continued) {
+            Some(static_text) => static_text,
+            None => {
+                let text = self.literal_word_text(&word)?;
+                let escaped = continued
+                    && self
+                        .current_token
+                        .as_ref()
+                        .and_then(LexedToken::word)
+                        .is_some_and(|token_word| {
+                            token_word
+                                .segments()
+                                .any(|segment| segment.as_str().contains('\0'))
+                        });
+                (text, escaped)
+            }
+        };
+        // The lexer has already removed active line continuations. Those
+        // continuations alone do not quote the delimiter or its body.
+        if continued {
+            return Some((word, text, quoted_parts || token_quoted));
         }
 
-        let text = self.literal_word_text(&word)?;
-        let delimiter_text = if raw_text.contains('\\') {
+        let delimiter_text = if has_backslash {
             unescape_heredoc_delimiter_text(raw_text)
         } else {
             text
         };
-        let quoted = quoted_parts || raw_text != delimiter_text;
+        let quoted = quoted_parts || token_quoted || raw_text != delimiter_text;
         Some((word, delimiter_text, quoted))
     }
 

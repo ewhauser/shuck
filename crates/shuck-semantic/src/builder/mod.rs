@@ -723,8 +723,12 @@ fn is_name_fragment(value: &str) -> bool {
         .all(|character| character.is_ascii_alphanumeric() || character == '_')
 }
 
-fn iter_read_targets(args: &[&Word], source: &str) -> Vec<(Name, Span)> {
-    let options = parse_read_options(args, source);
+fn iter_read_targets(
+    args: &[&Word],
+    source: &str,
+    dialect: ShellDialect,
+    options: ParsedReadOptions,
+) -> Vec<(Name, Span)> {
     let mut targets = Vec::new();
 
     if let Some(array_target) = options.array_target {
@@ -735,16 +739,51 @@ fn iter_read_targets(args: &[&Word], source: &str) -> Vec<(Name, Span)> {
         return targets;
     }
 
-    targets.extend(
-        args[options.target_start_index..]
-            .iter()
-            .filter_map(|word| named_target_word(word, source)),
-    );
+    for (index, word) in args[options.target_start_index..].iter().enumerate() {
+        if let Some(target) = named_target_word(word, source) {
+            targets.push(target);
+        } else if index == 0
+            && dialect == ShellDialect::Zsh
+            && let Some(target) = zsh_read_prompt_target(word, source)
+        {
+            targets.push(target);
+        }
+    }
     targets
 }
 
-fn read_assigns_array(args: &[&Word], source: &str) -> bool {
-    parse_read_options(args, source).assigns_array
+// Only the name before the first '?' must be static. The prompt can expand.
+fn zsh_read_prompt_target(word: &Word, source: &str) -> Option<(Name, Span)> {
+    let mut name = String::new();
+    for part in &word.parts {
+        let (parts, unquoted) = match &part.kind {
+            WordPart::DoubleQuoted { parts, .. } => (parts.as_slice(), false),
+            _ => (std::slice::from_ref(part), true),
+        };
+        for part in parts {
+            let text = try_static_word_parts_text(std::slice::from_ref(part), source)?;
+            if let Some((prefix, _)) = text.split_once('?') {
+                let prefix = if unquoted && matches!(part.kind, WordPart::Literal(_)) {
+                    prefix.strip_suffix('\\').unwrap_or(prefix)
+                } else {
+                    prefix
+                };
+                name.push_str(prefix);
+                if !is_name(&name) {
+                    return None;
+                }
+                let raw = word.span.slice(source);
+                let (before_prompt, _) = raw.split_once('?')?;
+                let span = before_prompt.find(&name).map_or(word.span, |start| {
+                    let end = start + name.len();
+                    read_option_attached_target_span(word.span, source, start, end)
+                });
+                return Some((Name::from(name), span));
+            }
+            name.push_str(&text);
+        }
+    }
+    None
 }
 
 #[derive(Debug, Clone)]
@@ -754,7 +793,7 @@ struct ParsedReadOptions {
     array_target: Option<(Name, Span)>,
 }
 
-fn parse_read_options(args: &[&Word], source: &str) -> ParsedReadOptions {
+fn parse_read_options(args: &[&Word], source: &str, dialect: ShellDialect) -> ParsedReadOptions {
     let mut assigns_array = false;
     let mut array_target = None;
     let mut index = 0;
@@ -789,6 +828,18 @@ fn parse_read_options(args: &[&Word], source: &str) -> ParsedReadOptions {
                     index += 1;
                 }
                 stop_after_array_target = true;
+                break;
+            }
+            // Zsh read -k accepts an optional numeric character count.
+            if dialect == ShellDialect::Zsh
+                && flag == 'k'
+                && offset + 1 == flags.len()
+                && args
+                    .get(index + 1)
+                    .and_then(|word| static_word_text(word, source))
+                    .is_some_and(|count| count.parse::<usize>().is_ok())
+            {
+                index += 1;
                 break;
             }
             if read_flag_takes_value(flag) {

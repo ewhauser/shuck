@@ -441,3 +441,98 @@ fn test_parse_glob_of_unescaped_double_left_bracket_stays_word() {
     assert_eq!(command.args[0].span.slice(input), "[[z]");
     assert_eq!(command.args[1].span.slice(input), "[]z]");
 }
+
+#[test]
+fn unmatched_brace_runs_preserve_bash_words_and_command_boundaries() {
+    for (prefix, suffix) in [
+        ("", ""),
+        ("'", "'"),
+        ("\"", "\""),
+        ("x", ""),
+        ("x'", "'"),
+        ("x\"", "\""),
+    ] {
+        for n in [2, 3, 9_999, 10_000, 10_001, 32_768] {
+            let arg = format!("{prefix}{}{suffix}", "{".repeat(n));
+            let input = format!("echo {arg}\necho ok\n");
+            let parsed = Parser::with_dialect(&input, ShellDialect::Bash)
+                .parse()
+                .unwrap();
+            assert_eq!(parsed.status, ParseStatus::Clean);
+            assert!(parsed.diagnostics.is_empty());
+            assert_eq!(parsed.file.body.len(), 2);
+            let command = expect_simple(&parsed.file.body[0]);
+            assert_eq!(command.args.len(), 1);
+            let word = &command.args[0];
+            assert_eq!(word.span.slice(&input), arg);
+            if prefix.starts_with('x') {
+                assert!(word.parts.len() > 1, "expected a cross-part brace scan");
+            }
+            assert!(word.brace_syntax().is_empty());
+            assert_eq!(
+                expect_simple(&parsed.file.body[1]).args[0].render(&input),
+                "ok"
+            );
+        }
+    }
+}
+
+#[test]
+fn unmatched_openers_keep_nested_adjacent_and_template_spans() {
+    for (input, expected) in [
+        ("{", vec![]),
+        ("{{{{{}", vec!["{}"]),
+        ("{{{{{x}}", vec!["{{{x}}"]),
+        ("π{{{{{a,b}{1..3}{{", vec!["{a,b}", "{1..3}"]),
+        ("{{{{{a,{b,c},d}", vec!["{a,{b,c},d}", "{b,c}"]),
+        ("'{{{{{a,b}'", vec!["{a,b}"]),
+        ("\"{{{{{1..3}\"", vec!["{1..3}"]),
+        (r"{{{{{a\},b}", vec![r"{a\},b}"]),
+    ] {
+        let word = Parser::parse_word_string(input);
+        assert_eq!(brace_slices(&word, input), expected, "{input}");
+    }
+}
+
+#[test]
+fn failed_template_probes_keep_later_cross_part_matches() {
+    use BraceQuoteContext::{DoubleQuoted, SingleQuoted, Unquoted};
+
+    for (arg, expected, context) in [
+        ("x{{$v}}", "{{$v}}", Unquoted),
+        ("x{{{{{{a{{$v}}", "{{$v}}", Unquoted),
+        ("x{{{{{{{a{{$v}}λ}}", "{{{a{{$v}}λ}}", Unquoted),
+        ("x{{{{{{{{$v}}λ}}", "{{{{{$v}}λ}}", Unquoted),
+        (r"π{{{{{{$v\}}λ}}", r"{{{$v\}}λ}}", Unquoted),
+        ("x'{{{{{λ}}'", "{{{λ}}", SingleQuoted),
+        (r#"x"{{{{{{$v}}""#, "{{{$v}}", DoubleQuoted),
+    ] {
+        let input = format!("echo {arg}\n");
+        let parsed = Parser::with_dialect(&input, ShellDialect::Bash)
+            .parse()
+            .unwrap();
+        let word = &expect_simple(&parsed.file.body[0]).args[0];
+        assert_eq!(brace_slices(word, &input), [expected], "{arg}");
+        let brace = &word.brace_syntax()[0];
+        assert_eq!(brace.kind, BraceSyntaxKind::TemplatePlaceholder);
+        assert_eq!(brace.quote_context, context);
+        let start = Position::new().advanced_by(&input[..input.find(expected).unwrap()]);
+        assert_eq!(
+            brace.span,
+            Span::from_positions(start, start.advanced_by(expected))
+        );
+    }
+}
+
+#[test]
+fn failed_template_probes_keep_ordinary_cross_part_expansions() {
+    let input = "x{{{{{{a,$v}{1..4}{{$w}}";
+    let word = Parser::parse_word_string(input);
+    assert_eq!(brace_slices(&word, input), ["{a,$v}", "{1..4}", "{{$w}}"]);
+    assert!(word.brace_syntax()[0].expands());
+    assert!(word.brace_syntax()[1].expands());
+    assert_eq!(
+        word.brace_syntax()[2].kind,
+        BraceSyntaxKind::TemplatePlaceholder
+    );
+}

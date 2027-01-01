@@ -326,7 +326,9 @@ impl<'a> Lexer<'a> {
             self.advance();
 
             if escaped {
-                cooked.push(ch);
+                if ch != '\n' {
+                    cooked.push(ch);
+                }
                 escaped = false;
                 continue;
             }
@@ -1433,7 +1435,9 @@ fn scan_command_subst_heredoc_delimiter(
 
         index = next_index;
         if escaped {
-            cooked.push(ch);
+            if ch != '\n' {
+                cooked.push(ch);
+            }
             escaped = false;
             continue;
         }

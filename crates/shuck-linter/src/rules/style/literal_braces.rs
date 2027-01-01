@@ -35,6 +35,14 @@ mod tests {
     use crate::{Applicability, LinterSettings, Rule, ShellDialect};
 
     #[test]
+    fn handles_recovered_quote_ending_inside_utf8_character() {
+        let source = r#"s=(| "’""#;
+        let diagnostics = test_snippet(source, &LinterSettings::for_rule(Rule::LiteralBraces));
+
+        assert!(diagnostics.is_empty());
+    }
+
+    #[test]
     fn reports_literal_unquoted_brace_pair_edges() {
         let source = "#!/bin/bash\necho HEAD@{1}\n";
         let diagnostics = test_snippet(source, &LinterSettings::for_rule(Rule::LiteralBraces));

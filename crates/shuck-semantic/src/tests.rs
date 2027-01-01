@@ -1941,6 +1941,50 @@ fn escaped_exported_declarations_keep_exported_attributes() {
 }
 
 #[test]
+fn zsh_read_prompt_binds_only_a_static_first_name() {
+    let source = r#"
+read -q "reply?Continue? "
+read -r 'answer?Why? '
+read -k 1 key\?Press
+read -r "choice?Delete ${dir}? " extra
+read -k "char?Key?"
+read first "later?Prompt"
+read "dynamic${suffix}?Prompt"
+read "bad-name?Prompt"
+read "missing${prompt}"
+read 'escaped\?Prompt'
+"#;
+    let model = model_with_profile(source, ShellProfile::native(ShellDialect::Zsh));
+    let targets = model
+        .bindings()
+        .iter()
+        .filter(|binding| binding.kind == BindingKind::ReadTarget)
+        .map(|binding| (binding.name.as_str(), binding.span.slice(source)))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        targets,
+        ["reply", "answer", "key", "choice", "extra", "char", "first"].map(|name| (name, name))
+    );
+}
+
+#[test]
+fn read_prompt_syntax_is_zsh_specific() {
+    for dialect in [ShellDialect::Bash, ShellDialect::Posix, ShellDialect::Mksh] {
+        let model = model_with_profile(
+            r#"read -r "answer?Prompt" other"#,
+            ShellProfile::native(dialect),
+        );
+        let targets = model
+            .bindings()
+            .iter()
+            .filter(|binding| binding.kind == BindingKind::ReadTarget)
+            .map(|binding| binding.name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(targets, ["other"]);
+    }
+}
+
+#[test]
 fn wrapped_read_creates_read_target_bindings() {
     let source = "builtin read -${flag} 1 -s -r anykey\n";
     let model = model(source);
