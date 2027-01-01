@@ -162,6 +162,12 @@ impl<'source> WordRenderDecision<'source> {
             && (preserve_escaped_multiline_words || !raw_escaped_multiline_double_quoted_word(raw))
             && could_need_preserve_raw_syntax(raw)
         {
+            // A backslash in a quoted heredoc is literal. Give the nested
+            // command to the structural renderer so raw line indentation
+            // cannot move the next line, which may be the closing marker.
+            if raw.contains('\\') && context.facts.quoted_heredoc_needs_literal_lines(word.span) {
+                return Self::RenderParts { raw_fallback: None };
+            }
             return Self::PreserveMultilineDoubleQuotedRaw { raw };
         }
 

@@ -1058,10 +1058,7 @@ where
     // the closer. The raw quoted-word path can also indent a split closer.
     pub(super) fn preserved_heredoc_word(&self, word: &Word) -> Option<&'source str> {
         let raw = word.span.slice(self.source());
-        if self.options().dialect() != shuck_parser::ShellDialect::Bash
-            || !raw.contains('\\')
-            || !raw.contains("<<")
-        {
+        if !raw.contains('\\') || !raw.contains("<<") {
             return None;
         }
         // A standalone substitution can still render a split closer from
@@ -1070,7 +1067,7 @@ where
             || word_is_quoted_formattable_command_substitution_only_with_facts(word, self.facts());
         let structural = standalone && word_contains_command_heredoc(word, self.facts());
         self.facts()
-            .has_continued_heredoc(word.span, !structural)
+            .has_continued_heredoc(word.span, !structural || raw.contains("<<-"))
             .then_some(raw)
     }
 
@@ -1078,8 +1075,7 @@ where
         match &assignment.value {
             AssignmentValue::Scalar(word) => self.preserved_heredoc_word(word).is_some(),
             AssignmentValue::Compound(_) => {
-                self.options().dialect() == shuck_parser::ShellDialect::Bash
-                    && self.facts().has_continued_heredoc(assignment.span, true)
+                self.facts().has_continued_heredoc(assignment.span, true)
             }
         }
     }

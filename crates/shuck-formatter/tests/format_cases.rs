@@ -3143,7 +3143,7 @@ fn continued_heredoc_lines_do_not_add_closing_markers() {
 
 #[test]
 fn split_heredoc_body_lines_stay_inside_the_document() {
-    for (shell, suffix) in [("bash", " "), ("bash", "\t"), ("dash", ""), ("zsh", "")] {
+    for (shell, suffix) in [("bash", " "), ("bash", "\t"), ("dash", ""), ("zsh", " ")] {
         let source =
             format!("#!/bin/{shell}\ncat <<EOF\nEO\\\nF{suffix}\necho inside\nEOF\necho after\n");
         let path = Some(Path::new("fixture.sh"));
@@ -3233,15 +3233,55 @@ fn bash_tab_stripped_heredocs_preserve_continued_body_bytes() {
 }
 
 #[test]
-fn tab_stripped_heredocs_without_bash_continuations_still_indent() {
+fn tab_stripped_heredocs_without_continuations_still_indent() {
     for (file, marker, line) in [
         ("test.bash", "EOF", "foo"),
         ("test.bash", "EOF", "foo\\\\"),
         ("test.bash", "'EOF'", "foo\\"),
-        ("test.sh", "EOF", "foo\\"),
+        ("test.sh", "EOF", "foo\\\\"),
     ] {
         let source = format!("cat <<-{marker}\n{line}\nEOF\necho after\n");
         let expected = format!("cat <<-{marker}\n\t{line}\nEOF\necho after\n");
         assert_formats_file_stably(&source, file, &expected);
     }
+}
+
+#[test]
+fn quoted_heredoc_backslashes_do_not_prevent_block_indentation() {
+    for marker in ["'END'", "\\END"] {
+        let source = format!("x=\"$(cat <<{marker}\na \\\nb\nEND\n)\"\n");
+        let expected = format!("x=\"$(\n\tcat <<{marker}\na \\\nb\nEND\n)\"\n");
+        assert_formats_file_stably(&source, "script.bash", &expected);
+        assert_formats_file_stably(
+            &format!("echo \"x$(cat <<{marker}\na \\\nEND\n)y\"\n"),
+            "script.bash",
+            &format!("echo \"x$(\n\tcat <<{marker}\na \\\nEND\n)y\"\n"),
+        );
+    }
+}
+
+#[test]
+fn only_continued_lines_keep_their_tabs_in_a_mixed_body() {
+    assert_formats_file_stably(
+        "cat <<-END\nbefore\n\tfoo\\\n\t\tbar\nafter\nEND\n",
+        "test.bash",
+        "cat <<-END\n\tbefore\n\tfoo\\\n\t\tbar\n\tafter\nEND\n",
+    );
+}
+
+#[test]
+fn continued_body_does_not_expose_a_false_closer_in_other_shells() {
+    for shell in ["dash", "sh", "mksh", "zsh"] {
+        let source = format!("#!/bin/{shell}\ncat <<EOF\nfoo\\\nEOF\nEOF\necho after\n");
+        assert_formats_file_stably(&source, "test.sh", &source);
+    }
+}
+
+#[test]
+fn ordinary_heredoc_continuations_allow_structural_substitution_formatting() {
+    assert_formats_file_stably(
+        "value=\"$(cat <<END\nleft \\\nright\nEND\n)\"\n",
+        "test.bash",
+        "value=\"$(\n\tcat <<END\nleft \\\nright\nEND\n)\"\n",
+    );
 }

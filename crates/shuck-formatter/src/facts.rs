@@ -1330,35 +1330,71 @@ impl<'source> FormatterFacts<'source> {
             .unwrap_or_else(|| unreachable!("missing case item facts"))
     }
 
-    /// The index retains the body end even for empty documents with a split marker.
-    pub(crate) fn has_continued_heredoc(&self, span: Span, raw_layout: bool) -> bool {
-        let source = self.source_map.source();
+    // Include empty bodies so that a split marker can still be located.
+    fn heredocs_in(&self, span: Span) -> impl Iterator<Item = &shuck_indexer::IndexedHeredoc> {
         let range = span.to_range();
         let docs = self.indexer.region_index().heredocs();
         let start = docs.partition_point(|doc| doc.body_range.start() < range.start());
         docs[start..]
             .iter()
-            .take_while(|doc| doc.body_range.start() < range.end())
+            .take_while(move |doc| doc.body_range.start() < range.end())
+    }
+
+    pub(crate) fn quoted_heredoc_needs_literal_lines(&self, span: Span) -> bool {
+        let source = self.source_map.source();
+        self.heredocs_in(span).any(|doc| {
+            let body = doc.body_range;
+            self.indexer.region_index().is_quoted_heredoc(body)
+                && source
+                    .get(usize::from(body.start())..usize::from(body.end()))
+                    .is_some_and(|text| {
+                        text.lines().any(|line| {
+                            crate::raw_syntax::line_without_continuation_backslash(line).is_some()
+                        })
+                    })
+        })
+    }
+
+    pub(crate) fn has_continued_heredoc(&self, span: Span, raw_layout: bool) -> bool {
+        let source = self.source_map.source();
+        self.heredocs_in(span)
+            .filter(|doc| {
+                !self
+                    .indexer
+                    .region_index()
+                    .is_quoted_heredoc(doc.body_range)
+            })
             .any(|doc| {
                 let start = usize::from(doc.body_range.start());
                 let end = usize::from(doc.body_range.end());
+                let Some(body) = source.get(start..end) else {
+                    return false;
+                };
+                if !raw_layout {
+                    // A plain block copies body lines until it sees a physical
+                    // closer. Only protect it if that would stop too early.
+                    return body
+                        .lines()
+                        .any(|line| crate::trailing_backslash_count(line) % 2 == 1)
+                        && doc.closing_marker_range.is_none_or(|marker| {
+                            let marker =
+                                &source[usize::from(marker.start())..usize::from(marker.end())];
+                            marker.contains('\n')
+                                || body
+                                    .lines()
+                                    .any(|line| line.trim_start_matches('\t') == marker)
+                        });
+                }
                 // Raw shell indentation also treats escaped backslashes and
                 // backslashes followed by spaces as continuation cues.
                 let continued = |line: &str| {
-                    if raw_layout {
-                        crate::raw_syntax::line_without_continuation_backslash(line).is_some()
-                    } else {
-                        line.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
-                    }
+                    crate::raw_syntax::line_without_continuation_backslash(line).is_some()
                 };
-                source
-                    .get(start..end)
-                    .is_some_and(|body| body.lines().any(continued))
-                    || (raw_layout
-                        && source
-                            .get(end..span.end.offset())
-                            .and_then(|tail| tail.lines().next())
-                            .is_some_and(continued))
+                body.lines().any(continued)
+                    || source
+                        .get(end..span.end.offset())
+                        .and_then(|tail| tail.lines().next())
+                        .is_some_and(continued)
             })
     }
 

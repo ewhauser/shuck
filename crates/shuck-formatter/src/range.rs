@@ -484,6 +484,15 @@ mod tests {
     }
 
     #[test]
+    fn format_range_replaces_the_entire_split_marker_before_a_syntax_error() {
+        let source = "cat   <<EOF\nbody\nEO\\\nF\necho   x\nif true; then\n";
+        assert_eq!(
+            apply_range(source, range(0, 3), None),
+            "cat <<EOF\nbody\nEOF\necho   x\nif true; then\n"
+        );
+    }
+
+    #[test]
     fn format_range_keeps_heredoc_body_after_later_command_on_line() {
         let source = "cat <<EOF;   echo   y\nbody\nEOF\n";
         let requested = range_of(source, "echo");

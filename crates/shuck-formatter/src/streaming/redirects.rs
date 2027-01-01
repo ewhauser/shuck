@@ -128,12 +128,14 @@ where
                 continue;
             };
             let strip_tabs = matches!(redirect.kind, RedirectKind::HereDocStrip);
-            // Bash joins lines before stripping leading tabs. Indenting a
-            // continued physical line would insert data into the logical line.
             let preserve = strip_tabs
                 && heredoc.delimiter.expands_body
-                && self.options.dialect() == shuck_parser::ShellDialect::Bash
-                && self.facts().has_continued_heredoc(heredoc.body.span, false);
+                && heredoc
+                    .body
+                    .span
+                    .slice(source)
+                    .lines()
+                    .any(|line| crate::trailing_backslash_count(line) % 2 == 1);
             let body = if (preserve
                 || (!self.options.simplify()
                     && !self.options.minify()
@@ -160,12 +162,17 @@ where
                 .facts()
                 .heredoc_closing_marker_bounds(heredoc)
                 .and_then(|(start, line_end)| source.get(start..line_end))
+                .filter(|marker| !marker.contains('\n'))
                 .map(str::to_owned)
                 .unwrap_or_else(|| heredoc.delimiter.cooked.to_string());
             self.writer.queue_heredoc(PendingHeredoc {
                 body,
                 delimiter,
-                indent: strip_tabs && !preserve,
+                // Only tabs are stripped by <<-. Never introduce spaces into
+                // a preserved document or before its closing marker.
+                indent: strip_tabs
+                    && (!preserve || self.options.indent_style() == IndentStyle::Tab),
+                preserve_continuations: preserve,
             });
         }
     }

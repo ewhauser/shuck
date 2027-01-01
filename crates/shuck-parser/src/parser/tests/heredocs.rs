@@ -1072,13 +1072,14 @@ fn command_substitution_joins_only_unquoted_heredoc_lines() {
 }
 
 #[test]
-fn split_heredoc_markers_must_match_exactly_in_bash_only() {
+fn continued_body_lines_do_not_close_heredocs_prematurely() {
     for (dialect, body) in [
         (ShellDialect::Bash, "EO\\\nF \necho inside\n"),
         (ShellDialect::Bash, "EO\\\nF\t\necho inside\n"),
         (ShellDialect::Posix, "EO\\\nF\necho inside\n"),
-        (ShellDialect::Zsh, "EO\\\nF\necho inside\n"),
-        (ShellDialect::Mksh, "EO\\\nF\necho inside\n"),
+        (ShellDialect::Posix, "foo\\\nEOF\necho inside\n"),
+        (ShellDialect::Zsh, "foo\\\nEOF\necho inside\n"),
+        (ShellDialect::Mksh, "foo\\\nEOF\necho inside\n"),
     ] {
         let source = format!("cat <<EOF\n{body}EOF\necho after\n");
         let file = Parser::with_dialect(&source, dialect).parse().unwrap().file;
@@ -1099,5 +1100,19 @@ fn split_heredoc_markers_must_match_exactly_in_bash_only() {
         assert_eq!(inner.len(), 1);
         let doc = redirect_heredoc(&inner[0].redirects[0]);
         assert_eq!(doc.body.span.slice(&nested), format!("{body})\n"));
+    }
+}
+
+#[test]
+fn split_markers_close_in_bash_mksh_and_zsh() {
+    for dialect in [ShellDialect::Bash, ShellDialect::Mksh, ShellDialect::Zsh] {
+        for input in [
+            "cat <<EOF\nbody\nEO\\\nF\necho after\n",
+            "echo $(cat <<EOF\nbody\nEO\\\nF\n)\necho after\n",
+        ] {
+            let file = Parser::with_dialect(input, dialect).parse().unwrap().file;
+            assert_eq!(file.body.len(), 2, "{dialect:?}");
+            assert_eq!(file.body[1].span.slice(input), "echo after\n");
+        }
     }
 }

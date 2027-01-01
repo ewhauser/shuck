@@ -287,6 +287,7 @@ pub(super) struct HeredocMatcher<'a> {
     delimiter: &'a str,
     strip_tabs: bool,
     join_lines: bool,
+    dialect: ShellDialect,
     joined: Option<String>,
 }
 
@@ -300,7 +301,8 @@ impl<'a> HeredocMatcher<'a> {
         Self {
             delimiter,
             strip_tabs,
-            join_lines: dialect == ShellDialect::Bash && !quoted,
+            join_lines: !quoted,
+            dialect,
             joined: None,
         }
     }
@@ -316,6 +318,16 @@ impl<'a> HeredocMatcher<'a> {
             return false;
         }
         if let Some(mut prefix) = self.joined.take() {
+            // dash joins body text but only checks a marker at the start
+            // of a physical line, before reading its first character.
+            if self.dialect == ShellDialect::Posix && !prefix.is_empty() {
+                return false;
+            }
+            if self.dialect == ShellDialect::Zsh {
+                // zsh strips tabs from the first physical line before joining.
+                let first = self.strip_indent(&prefix);
+                return self.delimiter.strip_prefix(first) == Some(line);
+            }
             prefix.push_str(line);
             // Only physical markers get the existing trailing whitespace tolerance.
             return self.strip_indent(&prefix) == self.delimiter;
