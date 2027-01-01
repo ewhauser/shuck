@@ -17,16 +17,18 @@ pub(crate) struct HeredocStart<'line> {
 pub(crate) fn heredoc_start(line: &str) -> Option<HeredocStart<'_>> {
     let marker = heredoc_operator_offset(line)?;
     let after_marker = &line[marker + 2..];
-    if after_marker.starts_with('<') {
-        return None;
-    }
     let (strip_tabs, after_marker) = if let Some(rest) = after_marker.strip_prefix('-') {
         (true, rest)
     } else {
         (false, after_marker)
     };
+    let mut quote = QuoteState::default();
     let delimiter = after_marker
-        .split_whitespace()
+        .trim_start()
+        .split(|ch: char| {
+            !quote.consume_raw_char(ch, true)
+                && (ch.is_whitespace() || matches!(ch, ';' | '&' | '|' | '(' | ')' | '<' | '>'))
+        })
         .next()?
         .trim_matches(['\'', '"']);
     (!delimiter.is_empty()).then_some(HeredocStart {
@@ -63,6 +65,11 @@ fn heredoc_operator_offset(line: &str) -> Option<usize> {
                 parens.pop();
             }
             b'<' if bytes.get(index + 1) == Some(&b'<') => {
+                // Skip the entire here-string operator, including its second <<.
+                if bytes.get(index + 2) == Some(&b'<') {
+                    index += 3;
+                    continue;
+                }
                 if !in_arithmetic {
                     return Some(index);
                 }

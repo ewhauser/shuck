@@ -3347,3 +3347,46 @@ fn continued_substitution_preserves_queued_heredoc_bodies() {
         assert_formats_file_stably(&source, "script.bash", &source);
     }
 }
+
+#[test]
+fn substitution_indentation_preserves_heredoc_ranges_and_suffixes() {
+    let path = Some(Path::new("test.bash"));
+    for (source, width) in [
+        ("x=$(cat <<<x <<E\na\\\nb\nE\n)\n", 0),
+        ("x=$(cat <<<x <<'E'\na\\\nb\nE\n)\n", 0),
+        ("x=$(cat <<<x <<-'E'\na\\\nb\nE\n)\n", 2),
+        ("x=\"\\\n$(cat <<'E' #\na\\\nE\n)\"\n", 0),
+        ("x=\"\\\n$(cat <<'E' #\na\\\nE\n)tail\"\n", 0),
+        ("x=$(cat <<'true';\na\\\n\ttrue\necho   IN\ntrue\n)\n", 0),
+        (
+            "x=$(cat <<'true'; echo ok\na\\\n\ttrue\necho   IN\ntrue\n)\n",
+            0,
+        ),
+        ("x=$(cat <<true\na\\\nb\n  true\necho   IN\ntrue\n)\n", 2),
+        ("x=$(cat <<true\na\\\nb\n    true\necho   IN\ntrue\n)\n", 4),
+        ("x=$(cat <<'E' #\na\\\n  b\nE\n)\n", 0),
+        ("x=$(cat <<E #\na\\\n  b\nE\n)\n", 0),
+    ] {
+        let mut options = ShellFormatOptions::default();
+        if width != 0 {
+            options = options
+                .with_indent_style(IndentStyle::Space)
+                .with_indent_width(width);
+        }
+        let once = format_to_string(source, path, &options);
+        let ranges = |text: &str| {
+            let parsed = parse_for_ast_format(text, path, &options);
+            let index = shuck_indexer::RegionIndex::with_source_layout_indexes(text, &parsed.file);
+            let [doc] = index.heredocs() else {
+                panic!("expected one heredoc in {text:?}");
+            };
+            usize::from(doc.body_range.start())..usize::from(doc.body_range.end())
+        };
+        let before = ranges(source);
+        let after = ranges(&once);
+        assert_eq!(&source[before.clone()], &once[after.clone()], "{source:?}");
+        assert_eq!(&source[before.end..], &once[after.end..], "{source:?}");
+        assert_eq!(format_to_string(&once, path, &options), once);
+        assert_source_and_ast_paths_match(source, path, &options);
+    }
+}

@@ -1340,10 +1340,7 @@ impl<'source> FormatterFacts<'source> {
             .take_while(move |doc| doc.body_range.start() < range.end())
     }
 
-    fn quoted_body_with_backslash(&self, range: TextRange) -> Option<&str> {
-        if !self.indexer.region_index().is_quoted_heredoc(range) {
-            return None;
-        }
+    fn body_with_backslash(&self, range: TextRange) -> Option<&str> {
         let body = self
             .source_map
             .source()
@@ -1354,8 +1351,12 @@ impl<'source> FormatterFacts<'source> {
     }
 
     pub(crate) fn quoted_heredoc_needs_literal_lines(&self, span: Span) -> bool {
-        self.heredocs_in(span)
-            .any(|doc| self.quoted_body_with_backslash(doc.body_range).is_some())
+        self.heredocs_in(span).any(|doc| {
+            self.indexer
+                .region_index()
+                .is_quoted_heredoc(doc.body_range)
+                && self.body_with_backslash(doc.body_range).is_some()
+        })
     }
 
     pub(crate) fn heredoc_tail_needs_preservation(&self, span: Span, space_indent: bool) -> bool {
@@ -1372,7 +1373,29 @@ impl<'source> FormatterFacts<'source> {
             previous_end = doc
                 .closing_marker_range
                 .map(|range| usize::from(range.end()));
-            let Some(body) = self.quoted_body_with_backslash(doc.body_range) else {
+            // Raw comment formatting can reindent either kind of body and
+            // shift the offsets used to render the rest of the word.
+            let header_line = self
+                .indexer
+                .line_index()
+                .line_number(doc.body_range.start())
+                - 1;
+            if !self
+                .indexer
+                .comment_index()
+                .comments_on_line(header_line)
+                .is_empty()
+            {
+                return self.body_with_backslash(doc.body_range).is_some();
+            }
+            if !self
+                .indexer
+                .region_index()
+                .is_quoted_heredoc(doc.body_range)
+            {
+                return false;
+            }
+            let Some(body) = self.body_with_backslash(doc.body_range) else {
                 return false;
             };
             // Match the block renderer's spelling (including escapes). Spaces
@@ -1419,7 +1442,7 @@ impl<'source> FormatterFacts<'source> {
                             marker.contains('\n')
                                 || body
                                     .lines()
-                                    .any(|line| line.trim_start_matches('\t') == marker)
+                                    .any(|line| line.trim_start_matches([' ', '\t']) == marker)
                         });
                 }
                 // Raw shell indentation also treats escaped backslashes and
